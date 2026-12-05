@@ -103,10 +103,10 @@ class _AdminHomeState extends State<AdminHome> {
     final titles = ['العملاء', 'الباقات', 'المنصة'];
     return Scaffold(
       appBar: AppBar(
-        flexibleSpace: Container(decoration: const BoxDecoration(gradient: C.brandGradient)),
+        flexibleSpace: Container(decoration: BoxDecoration(gradient: C.brandGradient)),
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           Text('$kBrandName — الإدارة', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
-          Text(titles[tab], style: const TextStyle(fontSize: 10, color: C.gold, fontWeight: FontWeight.w700)),
+          Text(titles[tab], style: TextStyle(fontSize: 10, color: C.gold, fontWeight: FontWeight.w700)),
         ]),
         actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh_rounded))],
       ),
@@ -321,7 +321,7 @@ class _PlanSheetState extends State<_PlanSheet> {
   @override
   Widget build(BuildContext context) {
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text(widget.plan == null ? 'باقة جديدة' : 'تعديل الباقة', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: C.g)),
+      Text(widget.plan == null ? 'باقة جديدة' : 'تعديل الباقة', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: C.g)),
       const SizedBox(height: 12),
       inp('اسم الباقة', name),
       inp('السعر الشهري', price, type: numType),
@@ -330,8 +330,8 @@ class _PlanSheetState extends State<_PlanSheet> {
         const SizedBox(width: 10),
         Expanded(child: inp('أقصى أصناف (0 = بلا حد)', items, type: TextInputType.number)),
       ]),
-      SwitchListTile(contentPadding: EdgeInsets.zero, activeColor: C.g2, title: const Text('القائمة الإلكترونية للعملاء'), value: web, onChanged: (v) => setState(() => web = v)),
-      SwitchListTile(contentPadding: EdgeInsets.zero, activeColor: C.g2, title: const Text('تطبيق الكابتن'), value: capApp, onChanged: (v) => setState(() => capApp = v)),
+      SwitchListTile(contentPadding: EdgeInsets.zero, activeColor: C.accent, title: const Text('القائمة الإلكترونية للعملاء'), value: web, onChanged: (v) => setState(() => web = v)),
+      SwitchListTile(contentPadding: EdgeInsets.zero, activeColor: C.accent, title: const Text('تطبيق الكابتن'), value: capApp, onChanged: (v) => setState(() => capApp = v)),
       const SizedBox(height: 6),
       LuxButton('حفظ', Icons.save_rounded, () async {
         if (name.text.trim().isEmpty) return toast(context, 'اكتب اسم الباقة');
@@ -415,7 +415,7 @@ class _NewTenantPageState extends State<NewTenantPage> {
       return;
     }
     final tid = 'd${_rnd(6)}';
-    final plan = Map<String, dynamic>.from(widget.plans[planId] as Map);
+    final plan = Map<String, dynamic>.from(widget.plans[planId] as Map)..remove('price');
     final grace = (widget.info['graceDays'] as num?)?.toInt() ?? 5;
     final exp = addMonths(DateTime.now(), months);
     final tenant = {
@@ -445,7 +445,7 @@ class _NewTenantPageState extends State<NewTenantPage> {
   Widget build(BuildContext context) {
     final p1 = parseHex(c1.text) ?? C.g, p2 = parseHex(c2.text) ?? C.gold;
     return Scaffold(
-      appBar: AppBar(title: const Text('عميل جديد'), flexibleSpace: Container(decoration: const BoxDecoration(gradient: C.brandGradient))),
+      appBar: AppBar(title: const Text('عميل جديد'), flexibleSpace: Container(decoration: BoxDecoration(gradient: C.brandGradient))),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 700),
@@ -520,7 +520,7 @@ class _NewTenantPageState extends State<NewTenantPage> {
                 ),
               ])),
               const SizedBox(height: 6),
-              LuxButton(busy ? 'جاري الإنشاء...' : 'إنشاء العميل', Icons.check_circle_rounded, busy ? null : _create, colors: const [Color(0xFFB68B24), C.gold], fg: C.dark),
+              LuxButton(busy ? 'جاري الإنشاء...' : 'إنشاء العميل', Icons.check_circle_rounded, busy ? null : _create, colors: [C.goldDark, C.gold], fg: C.dark),
               const SizedBox(height: 40),
             ]),
           ),
@@ -541,7 +541,7 @@ class CredentialsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('تم إنشاء العميل ✓'), flexibleSpace: Container(decoration: const BoxDecoration(gradient: C.brandGradient))),
+      appBar: AppBar(title: const Text('تم إنشاء العميل ✓'), flexibleSpace: Container(decoration: BoxDecoration(gradient: C.brandGradient))),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 600),
@@ -564,9 +564,9 @@ class CredentialsPage extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('بيانات بناء التطبيق', style: TextStyle(fontWeight: FontWeight.w900)),
                 const SizedBox(height: 6),
-                SelectableText('معرّف المشروع: $tid\nالاسم: $tenantName\nالألوان: $brand', style: const TextStyle(fontSize: 12.5, height: 1.8, color: C.muted)),
+                SelectableText('app_id: $tid\nbrand_name: $tenantName\nالألوان (primary / secondary): $brand\nadmin: false', style: const TextStyle(fontSize: 12.5, height: 1.8, color: C.muted)),
                 const SizedBox(height: 6),
-                const Text('استخدمها في خطوة بناء تطبيق هذا العميل.', style: TextStyle(fontSize: 11.5, color: C.muted)),
+                const Text('استخدمها في Run workflow لبناء تطبيق هذا العميل (ألوان الأيقونة تُؤخذ من primary و secondary).', style: TextStyle(fontSize: 11.5, color: C.muted)),
               ]),
             ),
           ]),
@@ -692,7 +692,7 @@ class _TenantPageState extends State<TenantPage> {
         ),
       ),
     );
-    if (go == true && sel != null) await _patch({'plan': widget.plans[sel]}, 'تم تغيير الباقة');
+    if (go == true && sel != null) await _patch({'plan': Map<String, dynamic>.from(widget.plans[sel] as Map)..remove('price')}, 'تم تغيير الباقة');
   }
 
   Future<void> _edit() async {
@@ -722,7 +722,7 @@ class _TenantPageState extends State<TenantPage> {
               Expanded(child: TextField(controller: c2, decoration: const InputDecoration(labelText: 'اللون الثانوي'))),
             ]),
             const SizedBox(height: 6),
-            const Text('الاسم والألوان تظهر داخل التطبيق بعد إعادة بنائه.', style: TextStyle(fontSize: 11, color: C.muted)),
+            const Text('الألوان والاسم تُطبَّق تلقائياً عند فتح التطبيق (خلال دقائق). أما أيقونة التطبيق واسمه تحت الأيقونة فيتغيران بإعادة بنائه.', style: TextStyle(fontSize: 11, color: C.muted)),
           ]),
         ),
         actions: [
@@ -831,7 +831,7 @@ class _TenantPageState extends State<TenantPage> {
         if (!didPop) Navigator.pop(context, changed);
       },
       child: Scaffold(
-        appBar: AppBar(title: Text('${tt?['name'] ?? 'العميل'}'), flexibleSpace: Container(decoration: const BoxDecoration(gradient: C.brandGradient))),
+        appBar: AppBar(title: Text('${tt?['name'] ?? 'العميل'}'), flexibleSpace: Container(decoration: BoxDecoration(gradient: C.brandGradient))),
         body: tt == null
             ? const Center(child: CircularProgressIndicator())
             : Center(

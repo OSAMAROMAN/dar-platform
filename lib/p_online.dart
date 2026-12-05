@@ -40,7 +40,7 @@ class _OnlineSettingsPageState extends State<OnlineSettingsPage> {
     final cfg = st.settings;
     final link = st.menuLink;
     return Scaffold(
-      appBar: AppBar(title: const Text('الطلب الإلكتروني'), flexibleSpace: Container(decoration: const BoxDecoration(gradient: C.brandGradient))),
+      appBar: AppBar(title: const Text('الطلب الإلكتروني'), flexibleSpace: Container(decoration: BoxDecoration(gradient: C.brandGradient))),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 700),
@@ -63,15 +63,15 @@ class _OnlineSettingsPageState extends State<OnlineSettingsPage> {
               child: Column(children: [
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  activeColor: C.g2,
+                  activeColor: C.accent,
                   title: const Text('تفعيل القائمة الإلكترونية', style: TextStyle(fontWeight: FontWeight.w900)),
-                  subtitle: const Text('يظهر للعملاء قائمة أصنافك وأسعارها ويطلبون منها', style: TextStyle(fontSize: 11)),
+                  subtitle: const Text('يرى عملاؤك قائمتك داخل التطبيق وينشئون حساباً ويطلبون منها', style: TextStyle(fontSize: 11)),
                   value: cfg.onlineEnabled,
                   onChanged: cloud.planWeb ? (v) => st.updateOnline(enabled: v) : null,
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  activeColor: C.g2,
+                  activeColor: C.accent,
                   title: const Text('نستقبل الطلبات الآن', style: TextStyle(fontWeight: FontWeight.w900)),
                   subtitle: const Text('أطفئه عند إغلاق المحل ليظهر للعميل "مغلق"', style: TextStyle(fontSize: 11)),
                   value: cfg.onlineOpen,
@@ -79,24 +79,20 @@ class _OnlineSettingsPageState extends State<OnlineSettingsPage> {
                 ),
               ]),
             ),
-            const PageHead('رابط صفحة القائمة'),
+            const PageHead('رابط تنزيل التطبيق للعملاء'),
             LuxCard(
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                const Text('الصفحة ملف واحد (index.html) ترفعه مرة واحدة على GitHub Pages، ثم تضع هنا عنوانه. الخطوات في ملف menu_setup.md.',
+                const Text('عملاؤك ينزّلون تطبيقك، وينشئون حساباً بأنفسهم، ثم يطلبون من قائمتك. ضع هنا رابط تنزيل التطبيق (متجر التطبيقات أو Google Drive أو أي رابط)، ويُنشأ لك رمز QR للمشاركة.',
                     style: TextStyle(color: C.muted, fontSize: 12, height: 1.6)),
                 const SizedBox(height: 10),
-                TextField(controller: url, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'عنوان الصفحة', hintText: 'https://اسمك.github.io/menu/')),
+                TextField(controller: url, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'رابط تنزيل التطبيق', hintText: 'https://...')),
                 const SizedBox(height: 10),
-                LuxButton('حفظ العنوان', Icons.save_rounded, () async {
+                LuxButton('حفظ الرابط', Icons.save_rounded, () async {
                   await st.updateOnline(url: url.text);
-                  if (mounted) toast(context, 'تم حفظ العنوان');
+                  if (mounted) toast(context, 'تم حفظ الرابط');
                 }),
-              ]),
-            ),
-            if (cfg.onlineEnabled && link.isNotEmpty) ...[
-              const PageHead('رابط العملاء و QR'),
-              LuxCard(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                if (link.isNotEmpty) ...[
+                  const SizedBox(height: 14),
                   Center(
                     child: RepaintBoundary(
                       key: qrKey,
@@ -104,47 +100,24 @@ class _OnlineSettingsPageState extends State<OnlineSettingsPage> {
                         padding: const EdgeInsets.all(18),
                         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
                         child: Column(mainAxisSize: MainAxisSize.min, children: [
-                          Text(cfg.storeName, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: C.g)),
+                          Text(cfg.storeName, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: C.g)),
                           const SizedBox(height: 2),
-                          const Text('امسح الرمز واطلب مباشرة', style: TextStyle(color: C.muted, fontWeight: FontWeight.w700, fontSize: 12)),
+                          const Text('امسح الرمز لتنزيل التطبيق والطلب', style: TextStyle(color: C.muted, fontWeight: FontWeight.w700, fontSize: 12)),
                           const SizedBox(height: 10),
-                          QrImageView(data: link, version: QrVersions.auto, size: 230, backgroundColor: Colors.white),
+                          QrImageView(data: link, version: QrVersions.auto, size: 220, backgroundColor: Colors.white),
                         ]),
                       ),
                     ),
                   ),
                   const SizedBox(height: 10),
-                  SelectableText(link, style: const TextStyle(fontSize: 11, color: C.muted)),
-                  const SizedBox(height: 10),
                   Wrap(spacing: 8, runSpacing: 8, children: [
                     OutlinedButton.icon(onPressed: () => copyText(context, link, 'تم نسخ الرابط'), icon: const Icon(Icons.copy_rounded), label: const Text('نسخ الرابط')),
-                    OutlinedButton.icon(onPressed: () => Share.share('اطلب من ${cfg.storeName} 🌿\n$link'), icon: const Icon(Icons.share_rounded), label: const Text('مشاركة الرابط')),
+                    OutlinedButton.icon(onPressed: () => Share.share('حمّل تطبيق ${cfg.storeName} واطلب بسهولة 🌿\n$link'), icon: const Icon(Icons.share_rounded), label: const Text('مشاركة الرابط')),
                     OutlinedButton.icon(onPressed: () => _shareQr(link), icon: const Icon(Icons.qr_code_2_rounded), label: const Text('مشاركة صورة QR')),
-                    OutlinedButton.icon(
-                      onPressed: () async {
-                        try {
-                          await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
-                        } catch (_) {
-                          if (mounted) toast(context, 'تعذّر فتح الرابط');
-                        }
-                      },
-                      icon: const Icon(Icons.open_in_browser_rounded),
-                      label: const Text('فتح للمعاينة'),
-                    ),
-                    TextButton.icon(
-                      onPressed: () async {
-                        if (!await confirmDialog(context, 'تغيير مفتاح الرابط؟ ستتوقف الروابط وصور QR السابقة عن استقبال الطلبات، وعليك نشر الجديد.', yes: 'تغيير')) return;
-                        await st.rotateMenuKey();
-                        if (mounted) toast(context, 'تم إنشاء رابط جديد');
-                      },
-                      icon: const Icon(Icons.autorenew_rounded, color: C.red),
-                      label: const Text('تغيير المفتاح', style: TextStyle(color: C.red)),
-                    ),
                   ]),
-                ]),
-              ),
-            ] else if (cfg.onlineEnabled)
-              const Padding(padding: EdgeInsets.only(bottom: 12), child: Text('أدخل عنوان الصفحة أعلاه ليظهر الرابط و QR.', style: TextStyle(color: C.orange, fontWeight: FontWeight.w800))),
+                ],
+              ]),
+            ),
             const PageHead('إعدادات الطلب'),
             LuxCard(
               child: Column(children: [
@@ -218,7 +191,7 @@ class _PaySheetState extends State<_PaySheet> {
     final st = context.read<AppStore>();
     final edit = widget.method != null;
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text(edit ? 'تعديل طريقة الدفع' : 'إضافة طريقة دفع', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: C.g)),
+      Text(edit ? 'تعديل طريقة الدفع' : 'إضافة طريقة دفع', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: C.g)),
       const SizedBox(height: 14),
       inp('الاسم الظاهر للعميل (مثال: تحويل كريمي)', title),
       Padding(
@@ -237,7 +210,7 @@ class _PaySheetState extends State<_PaySheet> {
       if (kind != 'cod')
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          activeColor: C.g2,
+          activeColor: C.accent,
           title: const Text('إلزام العميل بإدخال رقم العملية أو الإيصال', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
           value: needRef,
           onChanged: (v) => setState(() => needRef = v),
@@ -300,7 +273,7 @@ class _WebOrdersPageState extends State<WebOrdersPage> {
     final s = context.watch<AppStore>();
     final list = s.webOrders;
     return Scaffold(
-      appBar: AppBar(title: Text('الطلبات الواردة (${list.length})'), flexibleSpace: Container(decoration: const BoxDecoration(gradient: C.brandGradient))),
+      appBar: AppBar(title: Text('الطلبات الواردة (${list.length})'), flexibleSpace: Container(decoration: BoxDecoration(gradient: C.brandGradient))),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 700),
@@ -330,7 +303,7 @@ class _WebOrdersPageState extends State<WebOrdersPage> {
       accent: C.orange,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          const Icon(Icons.person_rounded, color: C.g),
+          Icon(Icons.person_rounded, color: C.g),
           const SizedBox(width: 6),
           Expanded(child: Text('${cm['name'] ?? '-'}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16))),
           if (at != null) Text(dateText(at), style: const TextStyle(color: C.muted, fontSize: 11)),
@@ -382,7 +355,7 @@ class _WebOrdersPageState extends State<WebOrdersPage> {
             ),
         ]),
         Row(children: [
-          Expanded(child: LuxButton('قبول', Icons.check_circle_rounded, () => showSheet(context, (_) => _AcceptSheet(web: w)), colors: const [Color(0xFF1F6F43), C.g2])),
+          Expanded(child: LuxButton('قبول', Icons.check_circle_rounded, () => showSheet(context, (_) => _AcceptSheet(web: w)), colors: [C.g, C.g2])),
           const SizedBox(width: 8),
           Expanded(
             child: LuxButton('رفض', Icons.cancel_rounded, () async {
@@ -400,7 +373,7 @@ class _WebOrdersPageState extends State<WebOrdersPage> {
                 ),
               );
               if (go != true) return;
-              final ok = await s.rejectWebOrder('${w['_key']}', c.text.trim().isEmpty ? 'تعذّر قبول الطلب حالياً' : c.text.trim());
+              final ok = await s.rejectWebOrder(w, c.text.trim().isEmpty ? 'تعذّر قبول الطلب حالياً' : c.text.trim());
               if (context.mounted) toast(context, ok ? 'تم رفض الطلب وإبلاغ العميل' : 'تعذّر الإرسال — تحقق من الاتصال');
             }, colors: const [Color(0xFFA4202C), C.red]),
           ),
@@ -442,7 +415,7 @@ class _AcceptSheetState extends State<_AcceptSheet> {
     final tot = s.webSubtotal(w);
     final f = num2(fee.text);
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const Text('قبول الطلب وإسناده', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: C.g)),
+      Text('قبول الطلب وإسناده', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: C.g)),
       const SizedBox(height: 12),
       DropdownButtonFormField<int>(
         value: captainId,
@@ -458,7 +431,7 @@ class _AcceptSheetState extends State<_AcceptSheet> {
         Text('العميل اختار: ${pm['title']}${'${pm['ref'] ?? ''}'.isEmpty ? '' : ' • المرجع ${pm['ref']}'}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          activeColor: C.g2,
+          activeColor: C.accent,
           title: const Text('تأكدت من وصول المبلغ', style: TextStyle(fontWeight: FontWeight.w800)),
           subtitle: const Text('إن لم تفعّله يُسجَّل الطلب "عند الاستلام"', style: TextStyle(fontSize: 11)),
           value: paidOk,
@@ -473,7 +446,7 @@ class _AcceptSheetState extends State<_AcceptSheet> {
           Row(children: [const Text('الأصناف'), const Spacer(), Text(money(tot.sub), style: const TextStyle(fontWeight: FontWeight.w900))]),
           Row(children: [const Text('التوصيل'), const Spacer(), Text(money(f), style: const TextStyle(fontWeight: FontWeight.w900))]),
           const Divider(),
-          Row(children: [const Text('الإجمالي', style: TextStyle(fontWeight: FontWeight.w900)), const Spacer(), Text(money(tot.sub + f), style: const TextStyle(fontWeight: FontWeight.w900, color: C.g, fontSize: 16))]),
+          Row(children: [const Text('الإجمالي', style: TextStyle(fontWeight: FontWeight.w900)), const Spacer(), Text(money(tot.sub + f), style: TextStyle(fontWeight: FontWeight.w900, color: C.g, fontSize: 16))]),
         ]),
       ),
       const SizedBox(height: 12),
@@ -491,11 +464,10 @@ class _AcceptSheetState extends State<_AcceptSheet> {
               toast(context, 'تم إنشاء الطلب #${o.id} ✓');
               final cu = s.customer(o.customerId);
               if (cu != null && context.mounted) {
-                final go = await confirmDialog(context, 'إرسال تأكيد للعميل عبر واتساب مع رابط التتبّع؟', yes: 'إرسال');
+                final go = await confirmDialog(context, 'إرسال تأكيد للعميل عبر واتساب؟', yes: 'إرسال');
                 if (go && context.mounted) {
-                  final link = s.trackLink('${w['_key']}');
                   await sendWa(context, cu.phone,
-                      'مرحباً ${cu.name} 🌿\nتم قبول طلبك من ${s.settings.storeName} ✅\nرقم الفاتورة: #${o.id}\nالإجمالي: ${money(o.total)} (شامل التوصيل ${money(o.delivery)})\n${link.isEmpty ? '' : 'تتبّع طلبك: $link\n'}شكراً لثقتك ❤️');
+                      'مرحباً ${cu.name} 🌿\nتم قبول طلبك من ${s.settings.storeName} ✅\nرقم الفاتورة: #${o.id}\nالإجمالي: ${money(o.total)} (شامل التوصيل ${money(o.delivery)})\nتابع حالة طلبك من داخل التطبيق.\nشكراً لثقتك ❤️');
                 }
               }
             }),

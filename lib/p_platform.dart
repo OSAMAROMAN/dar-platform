@@ -13,16 +13,23 @@ class PlatformLogin extends StatefulWidget {
 class _PlatformLoginState extends State<PlatformLogin> {
   final id = TextEditingController();
   final pw = TextEditingController();
-  bool hide = true, busy = false;
+  final rn = TextEditingController();
+  final rp = TextEditingController();
+  final re = TextEditingController();
+  final rpw = TextEditingController();
+  final rpw2 = TextEditingController();
+  bool hide = true, busy = false, register = false;
   int taps = 0, fails = 0;
   DateTime? lockUntil;
+
+  bool get canRegister => kTenantId.isNotEmpty && !kAdminBuild;
 
   Future<void> _go() async {
     final lu = lockUntil;
     if (lu != null && DateTime.now().isBefore(lu)) {
       return toast(context, 'محاولات كثيرة. انتظر ${lu.difference(DateTime.now()).inSeconds + 1} ثانية');
     }
-    if (id.text.trim().isEmpty || pw.text.isEmpty) return toast(context, 'أدخل اسم الدخول وكلمة المرور');
+    if (id.text.trim().isEmpty || pw.text.isEmpty) return toast(context, 'أدخل بيانات الدخول');
     setState(() => busy = true);
     final e = await cloud.login(id.text, pw.text);
     if (!mounted) return;
@@ -34,6 +41,15 @@ class _PlatformLoginState extends State<PlatformLogin> {
     }
   }
 
+  Future<void> _register() async {
+    if (rpw.text != rpw2.text) return toast(context, 'كلمتا المرور غير متطابقتين');
+    setState(() => busy = true);
+    final e = await cloud.registerCustomer(rn.text, rp.text, rpw.text, re.text);
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (e != null) toast(context, e);
+  }
+
   Future<void> _forgot() async {
     final c = TextEditingController(text: id.text.contains('@') ? id.text.trim() : '');
     final go = await showDialog<bool>(
@@ -42,7 +58,7 @@ class _PlatformLoginState extends State<PlatformLogin> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
         title: const Text('استرجاع كلمة المرور'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('أدخل البريد الإلكتروني المسجّل لحسابك فيصلك رابط لتعيين كلمة مرور جديدة.\nإن كان دخولك باسم مستخدم بدون بريد فتواصل مع مزوّد الخدمة ليعيد تعيينه.',
+          const Text('أدخل البريد الإلكتروني المسجّل لحسابك فيصلك رابط لتعيين كلمة مرور جديدة.\nإن كان دخولك برقم الهاتف أو باسم مستخدم بدون بريد فتواصل مع المتجر أو مزوّد الخدمة.',
               style: TextStyle(fontSize: 12, color: C.muted, height: 1.6)),
           const SizedBox(height: 10),
           TextField(controller: c, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'البريد الإلكتروني')),
@@ -54,14 +70,14 @@ class _PlatformLoginState extends State<PlatformLogin> {
       ),
     );
     if (go != true || !mounted) return;
-    if (!c.text.contains('@') || c.text.trim().endsWith('@dar.app')) return toast(context, 'هذا الحساب بلا بريد استرجاع، تواصل مع مزوّد الخدمة');
+    if (!c.text.contains('@') || c.text.trim().endsWith('@dar.app')) return toast(context, 'هذا الحساب بلا بريد استرجاع، تواصل مع المتجر');
     final e = await cloud.sendReset(c.text);
     if (mounted) toast(context, e ?? 'تم إرسال رابط الاسترجاع إلى بريدك ✓');
   }
 
   Future<void> _bootstrap() async {
     final em = TextEditingController();
-    final p = TextEditingController();
+    final pp = TextEditingController();
     final go = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -72,7 +88,7 @@ class _PlatformLoginState extends State<PlatformLogin> {
           const SizedBox(height: 10),
           TextField(controller: em, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'البريد')),
           const SizedBox(height: 10),
-          TextField(controller: p, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور (8 فأكثر)')),
+          TextField(controller: pp, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور (8 فأكثر)')),
         ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
@@ -81,15 +97,26 @@ class _PlatformLoginState extends State<PlatformLogin> {
       ),
     );
     if (go != true || !mounted) return;
-    final e = await cloud.bootstrapSuper(em.text, p.text);
+    final e = await cloud.bootstrapSuper(em.text, pp.text);
     if (mounted && e != null) toast(context, e);
   }
+
+  Widget _pwField(TextEditingController c, String label, {ValueChanged<String>? submit}) => TextField(
+        controller: c,
+        obscureText: hide,
+        onSubmitted: submit,
+        decoration: InputDecoration(
+          labelText: label,
+          prefixIcon: const Icon(Icons.lock_outline),
+          suffixIcon: IconButton(icon: Icon(hide ? Icons.visibility_off : Icons.visibility), onPressed: () => setState(() => hide = !hide)),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: Container(
-        decoration: const BoxDecoration(gradient: C.brandGradient),
+        decoration: BoxDecoration(gradient: C.brandGradient),
         child: Stack(children: [
           Positioned(top: -80, left: -60, child: Container(width: 240, height: 240, decoration: BoxDecoration(shape: BoxShape.circle, color: C.gold.withOpacity(.08)))),
           Positioned(bottom: -90, right: -70, child: Container(width: 280, height: 280, decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withOpacity(.05)))),
@@ -98,7 +125,7 @@ class _PlatformLoginState extends State<PlatformLogin> {
               padding: const EdgeInsets.all(20),
               child: Container(
                 constraints: const BoxConstraints(maxWidth: 430),
-                padding: const EdgeInsets.all(28),
+                padding: const EdgeInsets.all(26),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(30),
@@ -112,33 +139,52 @@ class _PlatformLoginState extends State<PlatformLogin> {
                         _bootstrap();
                       }
                     },
-                    child: const Avatar(null, size: 96, fallback: Icons.home_rounded),
-                  ),
-                  const SizedBox(height: 14),
-                  Text(kBrandName, style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: C.g)),
-                  Text(kAdminBuild ? 'لوحة إدارة المنصة' : 'سجّل الدخول بحسابك', style: const TextStyle(color: C.muted, fontWeight: FontWeight.w700, fontSize: 13)),
-                  const SizedBox(height: 22),
-                  TextField(
-                    controller: id,
-                    autocorrect: false,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: const InputDecoration(labelText: 'اسم الدخول أو البريد', prefixIcon: Icon(Icons.person_outline)),
+                    child: const Avatar(null, size: 92, fallback: Icons.home_rounded),
                   ),
                   const SizedBox(height: 12),
-                  TextField(
-                    controller: pw,
-                    obscureText: hide,
-                    onSubmitted: (_) => _go(),
-                    decoration: InputDecoration(
-                      labelText: 'كلمة المرور',
-                      prefixIcon: const Icon(Icons.lock_outline),
-                      suffixIcon: IconButton(icon: Icon(hide ? Icons.visibility_off : Icons.visibility), onPressed: () => setState(() => hide = !hide)),
+                  Text(kBrandName, textAlign: TextAlign.center, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: C.g)),
+                  Text(kAdminBuild ? 'لوحة إدارة المنصة' : (canRegister ? 'مرحباً بك' : 'سجّل الدخول بحسابك'), style: const TextStyle(color: C.muted, fontWeight: FontWeight.w700, fontSize: 13)),
+                  const SizedBox(height: 16),
+                  if (canRegister) ...[
+                    SegmentedButton<bool>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(value: false, label: Text('تسجيل الدخول')),
+                        ButtonSegment(value: true, label: Text('حساب جديد')),
+                      ],
+                      selected: {register},
+                      onSelectionChanged: (v) => setState(() => register = v.first),
                     ),
-                  ),
-                  const SizedBox(height: 18),
-                  LuxButton(busy ? 'جاري الدخول...' : 'تسجيل الدخول', Icons.login_rounded, busy ? null : _go),
-                  const SizedBox(height: 8),
-                  TextButton(onPressed: _forgot, child: const Text('نسيت كلمة المرور؟')),
+                    const SizedBox(height: 14),
+                  ],
+                  if (!register) ...[
+                    TextField(
+                      controller: id,
+                      autocorrect: false,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: InputDecoration(labelText: canRegister ? 'رقم الهاتف أو اسم الدخول أو البريد' : 'اسم الدخول أو البريد', prefixIcon: const Icon(Icons.person_outline)),
+                    ),
+                    const SizedBox(height: 12),
+                    _pwField(pw, 'كلمة المرور', submit: (_) => _go()),
+                    const SizedBox(height: 16),
+                    LuxButton(busy ? 'جاري الدخول...' : 'تسجيل الدخول', Icons.login_rounded, busy ? null : _go),
+                    const SizedBox(height: 6),
+                    TextButton(onPressed: _forgot, child: const Text('نسيت كلمة المرور؟')),
+                  ] else ...[
+                    TextField(controller: rn, decoration: const InputDecoration(labelText: 'الاسم', prefixIcon: Icon(Icons.person_outline))),
+                    const SizedBox(height: 10),
+                    TextField(controller: rp, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'رقم الهاتف', prefixIcon: Icon(Icons.phone_outlined))),
+                    const SizedBox(height: 10),
+                    TextField(controller: re, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'البريد (اختياري، لاسترجاع كلمة المرور)', prefixIcon: Icon(Icons.email_outlined))),
+                    const SizedBox(height: 10),
+                    _pwField(rpw, 'كلمة المرور (6 أحرف فأكثر)'),
+                    const SizedBox(height: 10),
+                    _pwField(rpw2, 'تأكيد كلمة المرور', submit: (_) => _register()),
+                    const SizedBox(height: 16),
+                    LuxButton(busy ? 'جاري الإنشاء...' : 'إنشاء حساب', Icons.person_add_alt_1, busy ? null : _register),
+                    const SizedBox(height: 6),
+                    const Text('بعد إنشاء الحساب تطلب مباشرة من قائمة المتجر.', textAlign: TextAlign.center, style: TextStyle(color: C.muted, fontSize: 11.5)),
+                  ],
                 ]),
               ),
             ),
@@ -199,10 +245,10 @@ class _TenantGateState extends State<TenantGate> {
         if (st == 'unverified' || st == 'locked' || st == 'suspended' || st == 'offline') {
           return LockedScreen(state: st, busy: loading, onRetry: _check);
         }
-        final left = cloud.daysLeft;
+        final left = cloud.isOwner ? cloud.daysLeft : null;
         String? banner;
         var urgent = false;
-        if (st == 'grace') {
+        if (st == 'grace' && cloud.isOwner) {
           banner = 'انتهى اشتراكك. ستتوقف الخدمة قريباً، جدّد الآن للاستمرار.';
           urgent = true;
         } else if (left != null && left <= 7) {
@@ -235,6 +281,7 @@ class LockedScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (cloud.isCustomer) return CustomerLocked(busy: busy, onRetry: onRetry);
     final sup = cloud.support;
     final phone = '${sup['phone'] ?? ''}';
     final (icon, title, body) = switch (state) {
@@ -245,7 +292,7 @@ class LockedScreen extends StatelessWidget {
     };
     return Scaffold(
       body: Container(
-        decoration: const BoxDecoration(gradient: C.brandGradient),
+        decoration: BoxDecoration(gradient: C.brandGradient),
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
@@ -256,7 +303,7 @@ class LockedScreen extends StatelessWidget {
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Icon(icon, size: 64, color: C.orange),
                 const SizedBox(height: 12),
-                Text(title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: C.g)),
+                Text(title, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: C.g)),
                 const SizedBox(height: 8),
                 Text(body, textAlign: TextAlign.center, style: const TextStyle(color: C.muted, height: 1.7, fontSize: 13)),
                 if (cloud.expiresAt != null && (state == 'locked')) Padding(padding: const EdgeInsets.only(top: 8), child: Text('انتهى في: ${dayKey(cloud.expiresAt!)}', style: const TextStyle(fontWeight: FontWeight.w800))),
@@ -305,7 +352,7 @@ class _ChangePwSheetState extends State<ChangePwSheet> {
   @override
   Widget build(BuildContext context) {
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const Text('تغيير كلمة المرور', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: C.g)),
+      Text('تغيير كلمة المرور', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: C.g)),
       const SizedBox(height: 6),
       const Text('8 أحرف على الأقل، تحتوي حروفاً وأرقاماً، ولا تتضمن اسم دخولك.', style: TextStyle(color: C.muted, fontSize: 12)),
       const SizedBox(height: 12),

@@ -158,7 +158,7 @@ class _ReportsPageState extends State<ReportsPage> {
       Row(children: [
         Expanded(
           child: LuxButton('إقفال يوم', Icons.lock_clock_rounded, () => Navigator.push(context, MaterialPageRoute(builder: (_) => ClosePage(day: to ?? DateTime.now()))),
-              colors: const [Color(0xFFB68B24), C.gold], fg: C.dark),
+              colors: [C.goldDark, C.gold], fg: C.dark),
         ),
       ]),
       const SizedBox(height: 8),
@@ -295,7 +295,7 @@ class _ClosePageState extends State<ClosePage> {
         );
 
     return Scaffold(
-      appBar: AppBar(title: Text('إقفال يوم $key'), flexibleSpace: Container(decoration: const BoxDecoration(gradient: C.brandGradient))),
+      appBar: AppBar(title: Text('إقفال يوم $key'), flexibleSpace: Container(decoration: BoxDecoration(gradient: C.brandGradient))),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 700),
@@ -420,7 +420,7 @@ class CustomerPage extends StatelessWidget {
     final total = os.where((o) => o.status != 'cancel').fold<double>(0, (a, o) => a + o.total);
 
     return Scaffold(
-      appBar: AppBar(title: Text(c.name), flexibleSpace: Container(decoration: const BoxDecoration(gradient: C.brandGradient))),
+      appBar: AppBar(title: Text(c.name), flexibleSpace: Container(decoration: BoxDecoration(gradient: C.brandGradient))),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 700),
@@ -433,7 +433,7 @@ class CustomerPage extends StatelessWidget {
                 const SizedBox(height: 6),
                 const Text('الدَّين المستحق على العميل', style: TextStyle(color: Colors.white70)),
                 const SizedBox(height: 4),
-                Text(money(debt), style: const TextStyle(color: Color(0xFFFFE58B), fontSize: 28, fontWeight: FontWeight.w900)),
+                Text(money(debt), style: TextStyle(color: C.goldLight, fontSize: 28, fontWeight: FontWeight.w900)),
                 const SizedBox(height: 4),
                 Text('${os.where((o) => o.status != 'cancel').length} طلب • إجمالي مشترياته ${money(total)}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
                 const SizedBox(height: 12),
@@ -537,7 +537,7 @@ class StockLogSheet extends StatelessWidget {
     final s = context.watch<AppStore>();
     final list = s.stockMoves.where((m) => m.productId == product.id).toList().reversed.take(60).toList();
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('سجل حركة: ${product.name}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: C.g)),
+      Text('سجل حركة: ${product.name}', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: C.g)),
       const SizedBox(height: 4),
       Text(product.track ? 'الرصيد الحالي: ${qtyText(product.stock)} ${unitShort(product.unit)}' : 'هذا الصنف بلا تتبّع مخزون', style: const TextStyle(color: C.muted)),
       const SizedBox(height: 10),
@@ -580,7 +580,7 @@ class _StocktakePageState extends State<StocktakePage> {
     final s = context.watch<AppStore>();
     final list = s.products.where((p) => p.track).toList();
     return Scaffold(
-      appBar: AppBar(title: const Text('جرد المخزون'), flexibleSpace: Container(decoration: const BoxDecoration(gradient: C.brandGradient))),
+      appBar: AppBar(title: const Text('جرد المخزون'), flexibleSpace: Container(decoration: BoxDecoration(gradient: C.brandGradient))),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 700),

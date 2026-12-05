@@ -31,6 +31,7 @@ part 'p_extra.dart';
 part 'p_online.dart';
 part 'p_platform.dart';
 part 'p_admin.dart';
+part 'p_customer.dart';
 
 /// رقم البناء (يُحقن من GitHub Actions)
 const int kBuild = int.fromEnvironment('BUILD', defaultValue: 0);
@@ -38,6 +39,9 @@ const int kBuild = int.fromEnvironment('BUILD', defaultValue: 0);
 /// اسم العلامة وهوية البناء (تُحقن من ملف البناء)
 const String kBrandName = String.fromEnvironment('BRAND_NAME', defaultValue: 'DAR');
 const bool kAdminBuild = bool.fromEnvironment('ADMIN', defaultValue: false);
+
+/// معرّف مشروع العميل (يُحقن عند بناء تطبيقه). فارغ في تطبيق الإدارة
+const String kTenantId = String.fromEnvironment('TENANT_ID');
 
 /// يمنع كلمات المرور الضعيفة. يعيد نص المشكلة أو null إن كانت مقبولة
 String? passwordProblem(String pw, String login) {
@@ -616,7 +620,7 @@ class Order {
   double subtotal, delivery, discount, total;
   double goodsTotal, paidNow, goodsDue, captainCredit, pointsUsed;
   String notes, status, method, coupon, source;
-  String? webKey;
+  String? webKey, webUid;
   DateTime? startAt, doneAt;
   String? proof;
   double? proofLat, proofLng;
@@ -646,6 +650,7 @@ class Order {
     this.proofLat,
     this.proofLng,
     this.webKey,
+    this.webUid,
   });
 
   /// الكابتن لا يحصّل شيئاً من العميل (مدفوع بالكامل أو آجل)
@@ -680,6 +685,7 @@ class Order {
         'coupon': coupon,
         'source': source,
         'webKey': webKey,
+        'webUid': webUid,
         'startAt': startAt?.toIso8601String(),
         'doneAt': doneAt?.toIso8601String(),
         'proof': proof,
@@ -707,6 +713,7 @@ class Order {
         coupon: j['coupon'] ?? '',
         source: j['source'] ?? 'app',
         webKey: j['webKey'],
+        webUid: j['webUid'],
         startAt: _dt(j['startAt']),
         doneAt: _dt(j['doneAt']),
         proof: j['proof'],
@@ -917,10 +924,23 @@ class Balances {
 // ====================================================================
 
 class C {
-  static const g = Color(0xFF1B4D3E);
-  static const g2 = Color(0xFF2E8B57);
-  static const dark = Color(0xFF14382C);
-  static const gold = Color(0xFFD4AF37);
+  // ---- ألوان الهوية: تتغير حسب العميل أثناء التشغيل ----
+  static Color g = const Color(0xFF1B4D3E);
+  static Color accent = const Color(0xFF2E8B57);
+  static Color dark = const Color(0xFF14382C);
+  static Color darker = const Color(0xFF0D2D24);
+  static Color mid = const Color(0xFF245D47);
+  static Color tint = const Color(0xFFEAF4ED);
+  static Color gold = const Color(0xFFD4AF37);
+  static Color goldDark = const Color(0xFFB68B24);
+  static Color goldLight = const Color(0xFFFFE58B);
+  static Color goldPale = const Color(0xFFF7E9A8);
+  static Color goldTint = const Color(0xFFFBF7E9);
+  static int rev = 0;
+  static String _cur = '';
+
+  // ---- ألوان ثابتة ----
+  static const g2 = Color(0xFF2E8B57); // أخضر النجاح
   static const bg = Color(0xFFF4F7F5);
   static const text = Color(0xFF24322C);
   static const muted = Color(0xFF728078);
@@ -931,14 +951,56 @@ class C {
   static const orange = Color(0xFFEA8B19);
   static const wa = Color(0xFF25D366);
 
-  static const brandGradient = LinearGradient(
-    begin: Alignment.topRight,
-    end: Alignment.bottomLeft,
-    colors: [Color(0xFF0D2D24), g, Color(0xFF245D47)],
-  );
-  static const goldGradient = LinearGradient(
-    colors: [Color(0xFFB68B24), Color(0xFFF7E9A8), gold, Color(0xFFF7E9A8), Color(0xFFB68B24)],
-  );
+  static LinearGradient get brandGradient => LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [darker, g, mid]);
+  static LinearGradient get goldGradient => LinearGradient(colors: [goldDark, goldPale, gold, goldPale, goldDark]);
+
+  static int? _hex(String? t) {
+    var h = (t ?? '').trim().replaceAll('#', '');
+    if (h.length == 6) h = 'FF$h';
+    final v = int.tryParse(h, radix: 16);
+    return (h.length == 8 && v != null) ? v : null;
+  }
+
+  /// يطبّق هوية العميل (HEX) ويعيد بناء الواجهة. null = الألوان الافتراضية
+  static void apply(String? primary, String? secondary) {
+    final pv = _hex(primary), sv = _hex(secondary);
+    final sig = '${pv ?? 0}-${sv ?? 0}';
+    if (sig == _cur) return;
+    _cur = sig;
+    if (pv == null || pv == 0xFF1B4D3E) {
+      g = const Color(0xFF1B4D3E);
+      accent = const Color(0xFF2E8B57);
+      dark = const Color(0xFF14382C);
+      darker = const Color(0xFF0D2D24);
+      mid = const Color(0xFF245D47);
+      tint = const Color(0xFFEAF4ED);
+    } else {
+      final p = Color(pv);
+      final h = HSLColor.fromColor(p);
+      g = p;
+      accent = h.withLightness((h.lightness + .14).clamp(0.0, .62)).withSaturation((h.saturation + .05).clamp(0.0, 1.0)).toColor();
+      dark = h.withLightness((h.lightness * .72).clamp(0.04, 1.0)).toColor();
+      darker = h.withLightness((h.lightness * .45).clamp(0.02, 1.0)).toColor();
+      mid = h.withLightness((h.lightness + .06).clamp(0.0, .7)).toColor();
+      tint = Color.lerp(Colors.white, p, .1)!;
+    }
+    if (sv == null || sv == 0xFFD4AF37) {
+      gold = const Color(0xFFD4AF37);
+      goldDark = const Color(0xFFB68B24);
+      goldLight = const Color(0xFFFFE58B);
+      goldPale = const Color(0xFFF7E9A8);
+      goldTint = const Color(0xFFFBF7E9);
+    } else {
+      final sc = Color(sv);
+      final hs = HSLColor.fromColor(sc);
+      gold = sc;
+      goldDark = hs.withLightness((hs.lightness * .78).clamp(0.05, 1.0)).toColor();
+      goldLight = Color.lerp(Colors.white, sc, .55)!;
+      goldPale = Color.lerp(Colors.white, sc, .45)!;
+      goldTint = Color.lerp(Colors.white, sc, .1)!;
+    }
+    rev++;
+  }
 }
 
 ThemeData buildTheme() {
@@ -950,7 +1012,7 @@ ThemeData buildTheme() {
   final text = base.textTheme.apply(bodyColor: C.text, displayColor: C.text);
   return base.copyWith(
     textTheme: text,
-    appBarTheme: const AppBarTheme(
+    appBarTheme: AppBarTheme(
       backgroundColor: C.g,
       foregroundColor: Colors.white,
       elevation: 0,
@@ -962,11 +1024,11 @@ ThemeData buildTheme() {
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: C.line)),
       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: C.line)),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: C.g2, width: 1.6)),
+      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: C.accent, width: 1.6)),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: C.g2,
+        backgroundColor: C.accent,
         foregroundColor: Colors.white,
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -1128,7 +1190,7 @@ class LuxCard extends StatelessWidget {
 /// صندوق بشريط علوي ذهبي (يُستخدم في الفاتورة)
 class TopBox extends StatelessWidget {
   final Widget child;
-  final Color color;
+  final Color? color;
   final EdgeInsets padding;
   final Gradient? gradient;
   final Color bg;
@@ -1136,7 +1198,7 @@ class TopBox extends StatelessWidget {
   const TopBox({
     super.key,
     required this.child,
-    this.color = C.gold,
+    this.color,
     this.padding = const EdgeInsets.all(12),
     this.gradient,
     this.bg = const Color(0xFFFBFDFB),
@@ -1153,7 +1215,7 @@ class TopBox extends StatelessWidget {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(15),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Container(height: 3, color: color),
+            Container(height: 3, color: color ?? C.gold),
             Padding(padding: padding, child: child),
           ]),
         ),
@@ -1183,7 +1245,7 @@ class StatTile extends StatelessWidget {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
                     Text(t, style: const TextStyle(color: C.muted, fontSize: 11, fontWeight: FontWeight.w800)),
                     const SizedBox(height: 4),
-                    FittedBox(fit: BoxFit.scaleDown, child: Text(v, style: const TextStyle(color: C.g, fontSize: 20, fontWeight: FontWeight.w900))),
+                    FittedBox(fit: BoxFit.scaleDown, child: Text(v, style: TextStyle(color: C.g, fontSize: 20, fontWeight: FontWeight.w900))),
                   ]),
                 ),
                 Container(
@@ -1231,7 +1293,7 @@ class ImgBox extends StatelessWidget {
         height: size,
         child: imgWidget(path,
             fallback: Container(
-              decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFFEAF4ED), Color(0xFFF8F3DC)], begin: Alignment.topRight, end: Alignment.bottomLeft)),
+              decoration: BoxDecoration(gradient: LinearGradient(colors: [C.tint, C.goldTint], begin: Alignment.topRight, end: Alignment.bottomLeft)),
               child: Icon(fallback, color: C.g, size: size * .5),
             )),
       ),
@@ -1248,7 +1310,7 @@ class Avatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.all(3),
-        decoration: const BoxDecoration(shape: BoxShape.circle, gradient: C.goldGradient),
+        decoration: BoxDecoration(shape: BoxShape.circle, gradient: C.goldGradient),
         child: Container(
           padding: const EdgeInsets.all(2),
           decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
@@ -1267,7 +1329,7 @@ class PageHead extends StatelessWidget {
         child: Row(children: [
           Container(width: 5, height: 24, decoration: BoxDecoration(gradient: C.goldGradient, borderRadius: BorderRadius.circular(9))),
           const SizedBox(width: 9),
-          Expanded(child: Text(title, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: C.g))),
+          Expanded(child: Text(title, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: C.g))),
           if (trailing != null) trailing!,
         ]),
       );
@@ -1277,9 +1339,10 @@ class LuxButton extends StatelessWidget {
   final String label;
   final IconData icon;
   final VoidCallback? onTap;
-  final List<Color> colors;
+  final List<Color>? colors;
   final Color fg;
-  const LuxButton(this.label, this.icon, this.onTap, {super.key, this.colors = const [C.g, C.g2], this.fg = Colors.white});
+  const LuxButton(this.label, this.icon, this.onTap, {super.key, this.colors, this.fg = Colors.white});
+  List<Color> get _cols => colors ?? [C.g, C.accent];
   @override
   Widget build(BuildContext context) => Opacity(
         opacity: onTap == null ? .5 : 1,
@@ -1287,9 +1350,9 @@ class LuxButton extends StatelessWidget {
           color: Colors.transparent,
           child: Ink(
             decoration: BoxDecoration(
-              gradient: LinearGradient(colors: colors, begin: Alignment.topRight, end: Alignment.bottomLeft),
+              gradient: LinearGradient(colors: _cols, begin: Alignment.topRight, end: Alignment.bottomLeft),
               borderRadius: BorderRadius.circular(16),
-              boxShadow: [BoxShadow(color: colors.first.withOpacity(.28), blurRadius: 14, offset: const Offset(0, 6))],
+              boxShadow: [BoxShadow(color: _cols.first.withOpacity(.28), blurRadius: 14, offset: const Offset(0, 6))],
             ),
             child: InkWell(
               borderRadius: BorderRadius.circular(16),
@@ -1346,7 +1409,7 @@ class ImagePickField extends StatelessWidget {
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(label, style: const TextStyle(fontWeight: FontWeight.w900, color: C.g)),
+            Text(label, style: TextStyle(fontWeight: FontWeight.w900, color: C.g)),
             const SizedBox(height: 6),
             Wrap(spacing: 4, runSpacing: 2, children: [
               OutlinedButton.icon(
@@ -1508,6 +1571,7 @@ class CloudService extends ChangeNotifier {
   bool get isOwner => signedIn && role == 'owner';
   bool get isCaptain => signedIn && role == 'captain';
   bool get isSuper => signedIn && role == 'super';
+  bool get isCustomer => signedIn && role == 'customer';
   int get captainId => _keyNum(captainKey ?? 'c0');
   String get _base => kFbDbUrl.replaceAll(RegExp(r'/+$'), '');
 
@@ -1566,6 +1630,7 @@ class CloudService extends ChangeNotifier {
     mustChange = false;
     tenant = null;
     tenantAt = null;
+    C.apply(null, null);
     _token = null;
     _ordersEtag = null;
     _ordersCache = null;
@@ -1702,7 +1767,10 @@ class CloudService extends ChangeNotifier {
   // ---- المنصة: الدخول والاشتراك ----
   String loginEmail(String id) {
     final t = id.trim().toLowerCase();
-    return t.contains('@') ? t : '$t@dar.app';
+    if (t.contains('@')) return t;
+    final digits = t.replaceAll(RegExp(r'[^0-9]'), '');
+    if (kTenantId.isNotEmpty && digits.length >= 7 && digits == t) return 'c$digits.$kTenantId@dar.app';
+    return '$t@dar.app';
   }
 
   Future<String?> login(String id, String pw) async {
@@ -1724,6 +1792,14 @@ class CloudService extends ChangeNotifier {
     if (r != 'super' && (t == null || t.isEmpty)) {
       await logout();
       return 'الحساب غير مرتبط بمشروع';
+    }
+    if (kAdminBuild && r != 'super') {
+      await logout();
+      return 'هذا التطبيق لإدارة المنصة فقط';
+    }
+    if (!kAdminBuild && kTenantId.isNotEmpty && (r == 'super' || t != kTenantId)) {
+      await logout();
+      return 'هذا الحساب يتبع تطبيقاً آخر';
     }
     role = r;
     tid = t;
@@ -1796,6 +1872,15 @@ class CloudService extends ChangeNotifier {
     return null;
   }
 
+  void _applyBrand() {
+    final b = tenant?['brand'];
+    if (b is Map) {
+      C.apply('${b['primary']}', '${b['secondary']}');
+    } else {
+      C.apply(null, null);
+    }
+  }
+
   Future<void> loadTenant() async {
     if (tid == null) return;
     final r = await _db('GET', 'tenants/$tid');
@@ -1804,6 +1889,7 @@ class CloudService extends ChangeNotifier {
       if (j is Map) {
         tenant = Map<String, dynamic>.from(j);
         tenantAt = DateTime.now();
+        _applyBrand();
         await _store();
         notifyListeners();
       }
@@ -1812,7 +1898,7 @@ class CloudService extends ChangeNotifier {
 
   /// ok | grace | locked | suspended | offline | unverified
   String get lockState {
-    if (!isOwner && !isCaptain) return 'ok';
+    if (!isOwner && !isCaptain && !isCustomer) return 'ok';
     final t = tenant;
     if (t == null) return 'unverified';
     if ('${t['status']}' != 'active') return 'suspended';
@@ -1877,6 +1963,53 @@ class CloudService extends ChangeNotifier {
     final j = jsonDecode(r!.body);
     return j is Map ? [for (final k in j.keys) '$k'] : <String>[];
   }
+
+  // ---- العميل داخل التطبيق ----
+  Future<String?> registerCustomer(String nm, String phone, String pw, String em) async {
+    if (!configured || kTenantId.isEmpty) return 'التسجيل غير متاح في هذا التطبيق';
+    final ph = phone.replaceAll(RegExp(r'[^0-9]'), '');
+    if (nm.trim().length < 2) return 'أدخل اسمك';
+    if (ph.length < 7 || ph.length > 15) return 'أدخل رقم هاتف صحيحاً';
+    if (pw.length < 6) return 'كلمة المرور 6 أحرف على الأقل';
+    final email = em.trim().isNotEmpty ? em.trim().toLowerCase() : 'c$ph.$kTenantId@dar.app';
+    final e = await _signInRaw(email, pw, create: true);
+    if (e != null) return e == fbErr('EMAIL_EXISTS') ? 'هذا الرقم أو البريد مسجّل مسبقاً، سجّل الدخول' : e;
+    final p = await _db('PUT', 'users/$uid', body: {'role': 'customer', 'tid': kTenantId, 'name': nm.trim(), 'phone': ph, 'createdAt': DateTime.now().toIso8601String()});
+    if (!_ok(p)) {
+      await logout();
+      return 'تعذّر إنشاء الحساب. قد يكون المتجر غير متاح حالياً';
+    }
+    role = 'customer';
+    tid = kTenantId;
+    name = nm.trim();
+    mustChange = false;
+    tenant = null;
+    tenantAt = null;
+    await _store();
+    notifyListeners();
+    return null;
+  }
+
+  Future<Map<String, dynamic>?> getMenu() async => adminGet('menu');
+
+  Future<String?> getMenuImg(String id) async {
+    final r = await _db('GET', 'menuImg/$id');
+    if (!_ok(r)) return null;
+    final j = jsonDecode(r!.body);
+    return j is String ? j : null;
+  }
+
+  Future<bool> submitCustomerOrder(String key, Map<String, dynamic> data) async => _ok(await _db('PUT', 'publicOrders/$key', body: data));
+
+  Future<Map<String, dynamic>?> getTrack(String key) async => adminGet('orderTrack/$key');
+
+  Future<Map<String, dynamic>?> myOrdersCloud() async => adminGet('customerOrders/$uid');
+
+  Future<Map<String, dynamic>?> getProfile() async => adminGet('users/$uid');
+
+  Future<bool> saveProfile(Map<String, dynamic> p) async => _ok(await _db('PATCH', 'users/$uid', body: p));
+
+  Future<bool> putCustomerOrder(String customerUid, String key, Map<String, dynamic> data) async => _ok(await _db('PUT', 'customerOrders/$customerUid/$key', body: data));
 
   // ---- حسابات الكباتن (المالك) ----
   String captainEmail(String login) => loginEmail(login);
@@ -2785,8 +2918,8 @@ class AppStore extends ChangeNotifier {
     return '$base${base.contains('?') ? '&' : '?'}db=${Uri.encodeComponent(db)}&tid=${cloud.tid ?? ''}&$param=$value';
   }
 
-  String get menuLink => settings.menuKey.isEmpty ? '' : _linkBase('k', settings.menuKey);
-  String trackLink(String key) => _linkBase('t', key);
+  /// رابط تنزيل التطبيق للعملاء (يضعه المالك)
+  String get menuLink => settings.menuUrl.trim();
 
   Future<void> updateOnline({
     bool? enabled,
@@ -2986,16 +3119,28 @@ class AppStore extends ChangeNotifier {
     );
     o.source = 'web';
     o.webKey = key;
+    o.webUid = '${w['uid'] ?? ''}';
     _save();
     _pushWebStatus(o);
     return (order: o, error: null);
   }
 
-  Future<bool> rejectWebOrder(String key, String reason) async {
+  Future<bool> rejectWebOrder(Map<String, dynamic> w, String reason) async {
+    final key = '${w['_key']}';
     final a = await cloud.setPublic(key, {'status': 'rejected'});
     if (!a) return false;
     await cloud.putTrack(key, {'status': 'rejected', 'reason': reason, 'at': DateTime.now().toIso8601String()});
-    webOrders = webOrders.where((w) => '${w['_key']}' != key).toList();
+    final cu = '${w['uid'] ?? ''}';
+    if (cu.isNotEmpty) {
+      await cloud.putCustomerOrder(cu, key, {
+        'status': 'rejected',
+        'reason': reason,
+        'total': _d(w['est']),
+        'at': '${w['createdAt'] ?? DateTime.now().toIso8601String()}',
+        'items': asMapList(w['items']).map((i) => '${i['name']} × ${qtyText(_d(i['qty']))}').join('، '),
+      });
+    }
+    webOrders = webOrders.where((x) => '${x['_key']}' != key).toList();
     notifyListeners();
     return true;
   }
@@ -3015,6 +3160,19 @@ class AppStore extends ChangeNotifier {
       'captainPhone': st == 'delivering' ? (cap?.phone ?? '') : '',
       'at': DateTime.now().toIso8601String(),
     });
+    final cu = o.webUid;
+    if (cu != null && cu.isNotEmpty) {
+      cloud.putCustomerOrder(cu, k, {
+        'status': st,
+        'orderNo': o.id,
+        'total': o.total,
+        'delivery': o.delivery,
+        'at': o.date.toIso8601String(),
+        'items': o.items.map((i) => '${i.name} × ${qtyText(i.qty)}').join('، '),
+        'captainName': cap?.name ?? '',
+        'captainPhone': st == 'delivering' ? (cap?.phone ?? '') : '',
+      });
+    }
   }
 
   // ---- المخزون ----
@@ -3321,7 +3479,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final s = context.watch<AppStore>();
     return Scaffold(
       body: Container(
-        decoration: const BoxDecoration(gradient: C.brandGradient),
+        decoration: BoxDecoration(gradient: C.brandGradient),
         child: Stack(children: [
           Positioned(top: -80, left: -60, child: Container(width: 240, height: 240, decoration: BoxDecoration(shape: BoxShape.circle, color: C.gold.withOpacity(.08)))),
           Positioned(bottom: -90, right: -70, child: Container(width: 280, height: 280, decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withOpacity(.05)))),
@@ -3339,7 +3497,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   Avatar(s.settings.logoPath, size: 100, fallback: Icons.eco_rounded),
                   const SizedBox(height: 14),
-                  Text(s.settings.storeName, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: C.g)),
+                  Text(s.settings.storeName, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: C.g)),
                   const Text('مكرونة مخلوطة .. طعم يرضيك', style: TextStyle(color: C.muted, fontWeight: FontWeight.w700, fontSize: 13)),
                   const SizedBox(height: 18),
                   SegmentedButton<bool>(
@@ -3435,7 +3593,7 @@ class DashboardPage extends StatelessWidget {
 
     Widget hero(String t, String v) => Expanded(
           child: Column(children: [
-            FittedBox(fit: BoxFit.scaleDown, child: Text(v, style: const TextStyle(color: Color(0xFFFFE58B), fontSize: 18, fontWeight: FontWeight.w900))),
+            FittedBox(fit: BoxFit.scaleDown, child: Text(v, style: TextStyle(color: C.goldLight, fontSize: 18, fontWeight: FontWeight.w900))),
             const SizedBox(height: 3),
             Text(t, style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w700)),
           ]),
@@ -3457,7 +3615,7 @@ class DashboardPage extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('أهلاً بك 👋', style: TextStyle(color: C.gold, fontSize: 12, fontWeight: FontWeight.w800)),
+                Text('أهلاً بك 👋', style: TextStyle(color: C.gold, fontSize: 12, fontWeight: FontWeight.w800)),
                 Text(s.settings.ownerName, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
               ]),
             ),
@@ -3511,7 +3669,7 @@ class DashboardPage extends StatelessWidget {
               ]),
             ),
             Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              Text(money(o.total), style: const TextStyle(fontWeight: FontWeight.w900, color: C.g)),
+              Text(money(o.total), style: TextStyle(fontWeight: FontWeight.w900, color: C.g)),
               const SizedBox(height: 4),
               Badge2(statusLabel(o.status), statusColor(o.status)),
             ]),
@@ -3601,7 +3759,7 @@ class _OrdersPageState extends State<OrdersPage> {
       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => InvoicePage(orderId: o.id))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Text('#${o.id}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: C.g)),
+          Text('#${o.id}', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: C.g)),
           const SizedBox(width: 8),
           Expanded(child: Text(c?.name ?? '-', style: const TextStyle(fontWeight: FontWeight.w800), overflow: TextOverflow.ellipsis)),
           Text(money(o.total), style: const TextStyle(fontWeight: FontWeight.w900, color: C.g2)),
@@ -3637,7 +3795,7 @@ class _OrdersPageState extends State<OrdersPage> {
           _act(Icons.receipt_long_rounded, 'فاتورة', C.g, () => Navigator.push(context, MaterialPageRoute(builder: (_) => InvoicePage(orderId: o.id)))),
           _act(Icons.edit_rounded, 'تعديل', C.blue, () => Navigator.push(context, MaterialPageRoute(builder: (_) => OrderFormPage(edit: o)))),
           _act(Icons.send_rounded, 'للعميل', C.wa, () => sendWa(context, c?.phone ?? '', invoiceText(s, o))),
-          _act(Icons.two_wheeler_rounded, 'للكابتن', const Color(0xFFB68B24), () => sendWa(context, cap?.phone ?? '', captainText(s, o))),
+          _act(Icons.two_wheeler_rounded, 'للكابتن', C.goldDark, () => sendWa(context, cap?.phone ?? '', captainText(s, o))),
           _act(Icons.delete_outline_rounded, 'حذف', C.red, () async {
             if (await confirmDialog(context, 'حذف الطلب #${o.id} نهائياً؟ سيتم إرجاع الكمية للمخزون إن لم يكن ملغياً.', yes: 'حذف')) {
               if (context.mounted) {
@@ -3752,7 +3910,7 @@ class _OrderFormPageState extends State<OrderFormPage> {
     };
 
     return Scaffold(
-      appBar: AppBar(title: Text(widget.edit == null ? 'إنشاء طلب جديد' : 'تعديل الطلب #${widget.edit!.id}'), flexibleSpace: Container(decoration: const BoxDecoration(gradient: C.brandGradient))),
+      appBar: AppBar(title: Text(widget.edit == null ? 'إنشاء طلب جديد' : 'تعديل الطلب #${widget.edit!.id}'), flexibleSpace: Container(decoration: BoxDecoration(gradient: C.brandGradient))),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 900),
@@ -3888,7 +4046,7 @@ class _OrderFormPageState extends State<OrderFormPage> {
             ),
             LuxCard(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('طريقة الدفع والمحاسبة', style: TextStyle(fontWeight: FontWeight.w900, color: C.g)),
+                Text('طريقة الدفع والمحاسبة', style: TextStyle(fontWeight: FontWeight.w900, color: C.g)),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
                   value: method,
@@ -3920,12 +4078,12 @@ class _OrderFormPageState extends State<OrderFormPage> {
                 Row(children: [
                   const Text('الإجمالي النهائي', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900)),
                   const Spacer(),
-                  Text(money(total), style: const TextStyle(color: Color(0xFFFFE58B), fontSize: 22, fontWeight: FontWeight.w900)),
+                  Text(money(total), style: TextStyle(color: C.goldLight, fontSize: 22, fontWeight: FontWeight.w900)),
                 ]),
               ]),
             ),
             const SizedBox(height: 14),
-            LuxButton('حفظ الطلب وفتح الفاتورة', Icons.check_circle_rounded, () => _save(context, s), colors: const [Color(0xFFB68B24), C.gold], fg: C.dark),
+            LuxButton('حفظ الطلب وفتح الفاتورة', Icons.check_circle_rounded, () => _save(context, s), colors: [C.goldDark, C.gold], fg: C.dark),
             const SizedBox(height: 40),
           ]),
         ),
@@ -3948,8 +4106,8 @@ class _OrderFormPageState extends State<OrderFormPage> {
         child: Stack(fit: StackFit.expand, children: [
           imgWidget(p.imagePath,
               fallback: Container(
-                decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFFDCEFE2), Color(0xFFF5EEC8)], begin: Alignment.topRight, end: Alignment.bottomLeft)),
-                child: const Icon(Icons.restaurant_rounded, color: C.g, size: 40),
+                decoration: BoxDecoration(gradient: LinearGradient(colors: [C.tint, C.goldTint], begin: Alignment.topRight, end: Alignment.bottomLeft)),
+                child: Icon(Icons.restaurant_rounded, color: C.g, size: 40),
               )),
           Positioned.fill(
             child: DecoratedBox(
@@ -3963,7 +4121,7 @@ class _OrderFormPageState extends State<OrderFormPage> {
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12)),
               const SizedBox(height: 2),
-              Text('${money(p.price)} / ${unitShort(p.unit)}', style: const TextStyle(color: Color(0xFFFFE58B), fontWeight: FontWeight.w800, fontSize: 10)),
+              Text('${money(p.price)} / ${unitShort(p.unit)}', style: TextStyle(color: C.goldLight, fontWeight: FontWeight.w800, fontSize: 10)),
             ]),
           ),
           if (inCart > 0)
@@ -3973,7 +4131,7 @@ class _OrderFormPageState extends State<OrderFormPage> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
                 decoration: BoxDecoration(color: C.gold, borderRadius: BorderRadius.circular(99)),
-                child: Text(qtyText(inCart), style: const TextStyle(color: C.dark, fontWeight: FontWeight.w900, fontSize: 12)),
+                child: Text(qtyText(inCart), style: TextStyle(color: C.dark, fontWeight: FontWeight.w900, fontSize: 12)),
               ),
             ),
           if (out)
@@ -4092,7 +4250,7 @@ class _InvoicePageState extends State<InvoicePage> {
         );
 
     return Scaffold(
-      appBar: AppBar(title: Text('فاتورة #${o.id}'), flexibleSpace: Container(decoration: const BoxDecoration(gradient: C.brandGradient))),
+      appBar: AppBar(title: Text('فاتورة #${o.id}'), flexibleSpace: Container(decoration: BoxDecoration(gradient: C.brandGradient))),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
@@ -4105,7 +4263,7 @@ class _InvoicePageState extends State<InvoicePage> {
             LuxCard(
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 const PageHead('إرسال الفاتورة'),
-                LuxButton('مشاركة الفاتورة كصورة', Icons.image_rounded, () => _shareImage(o.id, 'فاتورة #${o.id} — ${s.settings.storeName}'), colors: const [C.g, C.g2]),
+                LuxButton('مشاركة الفاتورة كصورة', Icons.image_rounded, () => _shareImage(o.id, 'فاتورة #${o.id} — ${s.settings.storeName}'), colors: [C.g, C.g2]),
                 const SizedBox(height: 8),
                 Row(children: [
                   Expanded(child: OutlinedButton.icon(onPressed: () => _sharePdf(o.id), icon: const Icon(Icons.picture_as_pdf_rounded, color: C.red), label: const Text('PDF / طباعة'))),
@@ -4116,7 +4274,7 @@ class _InvoicePageState extends State<InvoicePage> {
                 Row(children: [
                   Expanded(child: LuxButton('رسالة للعميل', Icons.send_rounded, () => sendWa(context, c?.phone ?? '', invoiceText(s, o)), colors: const [Color(0xFF128C4A), C.wa])),
                   const SizedBox(width: 10),
-                  Expanded(child: LuxButton('رسالة للكابتن', Icons.two_wheeler_rounded, () => sendWa(context, cap?.phone ?? '', captainText(s, o)), colors: const [Color(0xFFB68B24), C.gold], fg: C.dark)),
+                  Expanded(child: LuxButton('رسالة للكابتن', Icons.two_wheeler_rounded, () => sendWa(context, cap?.phone ?? '', captainText(s, o)), colors: [C.goldDark, C.gold], fg: C.dark)),
                 ]),
                 const SizedBox(height: 8),
                 Wrap(alignment: WrapAlignment.center, children: [
@@ -4173,7 +4331,7 @@ class InvoiceCard extends StatelessWidget {
 
       Widget info(String t, List<List<String>> rows) => TopBox(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(t, style: const TextStyle(fontWeight: FontWeight.w900, color: C.g, fontSize: 13)),
+              Text(t, style: TextStyle(fontWeight: FontWeight.w900, color: C.g, fontSize: 13)),
               const SizedBox(height: 6),
               for (final r in rows)
                 Padding(
@@ -4198,7 +4356,7 @@ class InvoiceCard extends StatelessWidget {
 
       Widget payBox() => TopBox(
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              const Text('تفاصيل السداد', style: TextStyle(fontWeight: FontWeight.w900, color: C.g, fontSize: 13)),
+              Text('تفاصيل السداد', style: TextStyle(fontWeight: FontWeight.w900, color: C.g, fontSize: 13)),
               const SizedBox(height: 4),
               sumRow('حالة الدفع', o.method == 'prepaid' ? 'تم الدفع بالكامل' : o.method == 'credit' ? 'آجل (دَين على العميل)' : o.method == 'partial' ? 'مدفوع جزئياً' : 'الدفع عند الاستلام'),
               sumRow('المبلغ المدفوع', money(o.paidAmount)),
@@ -4208,7 +4366,7 @@ class InvoiceCard extends StatelessWidget {
 
       Widget sumBox() => TopBox(
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              const Text('ملخص الفاتورة', style: TextStyle(fontWeight: FontWeight.w900, color: C.g, fontSize: 13)),
+              Text('ملخص الفاتورة', style: TextStyle(fontWeight: FontWeight.w900, color: C.g, fontSize: 13)),
               const SizedBox(height: 4),
               sumRow('مجموع الأصناف', money(o.subtotal)),
               sumRow('الخصم', money(o.discount)),
@@ -4216,11 +4374,11 @@ class InvoiceCard extends StatelessWidget {
               Container(
                 margin: const EdgeInsets.only(top: 6),
                 padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(gradient: const LinearGradient(colors: [C.dark, Color(0xFF28634A)]), borderRadius: BorderRadius.circular(12), border: Border.all(color: C.gold)),
+                decoration: BoxDecoration(gradient: LinearGradient(colors: [C.dark, C.mid]), borderRadius: BorderRadius.circular(12), border: Border.all(color: C.gold)),
                 child: Row(children: [
                   const Text('الإجمالي', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12)),
                   const Spacer(),
-                  Text(money(o.total), style: const TextStyle(color: Color(0xFFFFE58B), fontWeight: FontWeight.w900, fontSize: 15)),
+                  Text(money(o.total), style: TextStyle(color: C.goldLight, fontWeight: FontWeight.w900, fontSize: 15)),
                 ]),
               ),
             ]),
@@ -4231,7 +4389,7 @@ class InvoiceCard extends StatelessWidget {
           : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: a), const SizedBox(width: 10), Expanded(child: b)]);
 
       Widget metaItem(String l, String v) => Text.rich(
-            TextSpan(children: [TextSpan(text: '$l: '), TextSpan(text: v, style: const TextStyle(color: Color(0xFFF1D56F), fontWeight: FontWeight.w900))]),
+            TextSpan(children: [TextSpan(text: '$l: '), TextSpan(text: v, style: TextStyle(color: C.goldPale, fontWeight: FontWeight.w900))]),
             style: const TextStyle(color: Colors.white, fontSize: 11),
           );
 
@@ -4265,7 +4423,7 @@ class InvoiceCard extends StatelessWidget {
                           Text('${qtyText(o.items[i].qty)} ${unitShort(o.items[i].unit)} × ${money(o.items[i].price)}', style: const TextStyle(color: C.muted, fontSize: 11)),
                         ]),
                       ),
-                      Text(money(o.items[i].lineTotal), style: const TextStyle(fontWeight: FontWeight.w900, color: C.g, fontSize: 13)),
+                      Text(money(o.items[i].lineTotal), style: TextStyle(fontWeight: FontWeight.w900, color: C.g, fontSize: 13)),
                     ]),
                   ),
               ]),
@@ -4282,7 +4440,7 @@ class InvoiceCard extends StatelessWidget {
             columnWidths: const {0: FlexColumnWidth(3), 1: FlexColumnWidth(2), 2: FlexColumnWidth(1.4), 3: FlexColumnWidth(1.4), 4: FlexColumnWidth(2)},
             children: [
               TableRow(
-                decoration: const BoxDecoration(color: C.g, border: Border(bottom: BorderSide(color: C.gold, width: 2))),
+                decoration: BoxDecoration(color: C.g, border: Border(bottom: BorderSide(color: C.gold, width: 2))),
                 children: [for (final h in ['الصنف', 'السعر', 'الكمية', 'الوحدة', 'الإجمالي']) cell(h, head: true)],
               ),
               for (var i = 0; i < o.items.length; i++)
@@ -4303,7 +4461,7 @@ class InvoiceCard extends StatelessWidget {
 
       final headerBadge = Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-        decoration: BoxDecoration(gradient: const LinearGradient(colors: [C.dark, Color(0xFF246148)]), borderRadius: BorderRadius.circular(12), border: Border.all(color: C.gold)),
+        decoration: BoxDecoration(gradient: LinearGradient(colors: [C.dark, C.mid]), borderRadius: BorderRadius.circular(12), border: Border.all(color: C.gold)),
         child: const Text('فاتورة بيع', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12)),
       );
 
@@ -4320,10 +4478,10 @@ class InvoiceCard extends StatelessWidget {
             child: Center(child: Opacity(opacity: .05, child: ImgBox(s.logoPath, size: 240, fallback: Icons.eco_rounded))),
           ),
           Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Container(height: 10, decoration: const BoxDecoration(gradient: C.goldGradient)),
+            Container(height: 10, decoration: BoxDecoration(gradient: C.goldGradient)),
             Container(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-              decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFFF1F8F3), Colors.white, Color(0xFFFBF7E9)])),
+              decoration: BoxDecoration(gradient: LinearGradient(colors: [C.tint, Colors.white, C.goldTint])),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Row(children: [
                   Avatar(s.logoPath, size: narrow ? 52 : 58, fallback: Icons.eco_rounded),
@@ -4361,12 +4519,12 @@ class InvoiceCard extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(14, 14, 14, 4),
               child: TopBox(
                 padding: const EdgeInsets.all(14),
-                gradient: const LinearGradient(colors: [Color(0xFFF4F9EF), Colors.white, Color(0xFFF9F6E9)]),
+                gradient: LinearGradient(colors: [C.tint, Colors.white, C.goldTint]),
                 borderColor: const Color(0xFFD9E5C7),
                 child: Column(children: [
-                  Text(due == 0 ? (o.method == 'credit' ? 'طلب آجل — يُقيَّد على حساب العميل' : 'الطلب مدفوع بالكامل — لا يوجد مبلغ مطلوب') : 'المبلغ المتبقي عند الاستلام', style: const TextStyle(fontWeight: FontWeight.w900, color: C.g, fontSize: 13)),
+                  Text(due == 0 ? (o.method == 'credit' ? 'طلب آجل — يُقيَّد على حساب العميل' : 'الطلب مدفوع بالكامل — لا يوجد مبلغ مطلوب') : 'المبلغ المتبقي عند الاستلام', style: TextStyle(fontWeight: FontWeight.w900, color: C.g, fontSize: 13)),
                   const SizedBox(height: 4),
-                  FittedBox(fit: BoxFit.scaleDown, child: Text(money(due), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: Color(0xFF174B38)))),
+                  FittedBox(fit: BoxFit.scaleDown, child: Text(money(due), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: C.dark))),
                   Text(due == 0 ? (o.method == 'credit' ? 'لا يحصّل الكابتن أي مبلغ' : 'شامل قيمة الأصناف ورسوم التوصيل') : 'يشمل المبلغ المتبقي رسوم التوصيل',
                       textAlign: TextAlign.center, style: const TextStyle(fontSize: 10, color: C.muted)),
                 ]),
@@ -4377,14 +4535,14 @@ class InvoiceCard extends StatelessWidget {
               Container(
                 margin: const EdgeInsets.fromLTRB(14, 0, 14, 12),
                 padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: const Color(0xFFFFFAF0), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFEFE2B5))),
+                decoration: BoxDecoration(color: C.goldTint, borderRadius: BorderRadius.circular(12), border: Border.all(color: C.goldPale)),
                 child: Text('ملاحظات الطلب: ${o.notes}', style: TextStyle(fontSize: fs)),
               ),
             Container(
               padding: const EdgeInsets.all(16),
-              decoration: const BoxDecoration(color: Color(0xFFF4F9F5), border: Border(top: BorderSide(color: Color(0xFFDCE7DF)))),
+              decoration: BoxDecoration(color: C.tint, border: Border(top: BorderSide(color: Color(0xFFDCE7DF)))),
               child: Column(children: [
-                Text('شكراً لثقتكم واختياركم ${s.storeName} ♥', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w900, color: C.g, fontSize: 13)),
+                Text('شكراً لثقتكم واختياركم ${s.storeName} ♥', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w900, color: C.g, fontSize: 13)),
                 const Text('نسعد بخدمتكم دائماً', style: TextStyle(color: C.muted, fontSize: 11)),
                 if (s.storePhone.isNotEmpty) Text('للتواصل: ${s.storePhone}', style: const TextStyle(color: C.muted, fontSize: 11)),
               ]),
@@ -4463,8 +4621,8 @@ class _ProductsPageState extends State<ProductsPage> {
           child: Stack(fit: StackFit.expand, children: [
             imgWidget(p.imagePath,
                 fallback: Container(
-                  decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFFDCEFE2), Color(0xFFF5EEC8)], begin: Alignment.topRight, end: Alignment.bottomLeft)),
-                  child: const Icon(Icons.restaurant_rounded, color: C.g, size: 44),
+                  decoration: BoxDecoration(gradient: LinearGradient(colors: [C.tint, C.goldTint], begin: Alignment.topRight, end: Alignment.bottomLeft)),
+                  child: Icon(Icons.restaurant_rounded, color: C.g, size: 44),
                 )),
             Positioned(top: 8, right: 8, child: Badge2(p.active ? 'متاح' : 'مخفي', p.active ? C.blue : C.muted, solid: true)),
             if (!p.active) Positioned.fill(child: Container(color: Colors.white.withOpacity(.55))),
@@ -4483,7 +4641,7 @@ class _ProductsPageState extends State<ProductsPage> {
         const Spacer(),
         const Divider(height: 1),
         Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-          IconButton(tooltip: 'المخزون', visualDensity: VisualDensity.compact, onPressed: () => _adjust(context, p), icon: const Icon(Icons.inventory_2_outlined, size: 20, color: C.g)),
+          IconButton(tooltip: 'المخزون', visualDensity: VisualDensity.compact, onPressed: () => _adjust(context, p), icon: Icon(Icons.inventory_2_outlined, size: 20, color: C.g)),
           IconButton(tooltip: 'سجل الحركة', visualDensity: VisualDensity.compact, onPressed: () => showSheet(context, (_) => StockLogSheet(product: p)), icon: const Icon(Icons.history_rounded, size: 20, color: C.purple)),
           IconButton(tooltip: 'تعديل', visualDensity: VisualDensity.compact, onPressed: () => showSheet(context, (_) => _ProductForm(product: p)), icon: const Icon(Icons.edit_outlined, size: 20, color: C.blue)),
           IconButton(
@@ -4579,7 +4737,7 @@ class _ProductFormState extends State<_ProductForm> {
     return Form(
       key: form,
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(edit ? 'تعديل الصنف' : 'إضافة صنف', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: C.g)),
+        Text(edit ? 'تعديل الصنف' : 'إضافة صنف', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: C.g)),
         const SizedBox(height: 14),
         ImagePickField(
           value: image,
@@ -4607,14 +4765,14 @@ class _ProductFormState extends State<_ProductForm> {
         ]),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          activeColor: C.g2,
+          activeColor: C.accent,
           title: const Text('متاح للبيع', style: TextStyle(fontWeight: FontWeight.w800)),
           value: active,
           onChanged: (v) => setState(() => active = v),
         ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          activeColor: C.g2,
+          activeColor: C.accent,
           title: const Text('تتبّع المخزون', style: TextStyle(fontWeight: FontWeight.w800)),
           subtitle: const Text('أوقفه للأصناف التي لا تُجرد (مثل المشروبات المحضّرة)', style: TextStyle(fontSize: 11)),
           value: track,
@@ -4692,7 +4850,7 @@ class _CustomersPageState extends State<CustomersPage> {
         Row(children: [
           CircleAvatar(
             backgroundColor: C.g.withOpacity(.1),
-            child: Text(c.name.isEmpty ? '?' : c.name.characters.first, style: const TextStyle(color: C.g, fontWeight: FontWeight.w900)),
+            child: Text(c.name.isEmpty ? '?' : c.name.characters.first, style: TextStyle(color: C.g, fontWeight: FontWeight.w900)),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -4883,7 +5041,7 @@ class _CustomerFormState extends State<_CustomerForm> {
     return Form(
       key: form,
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(edit ? 'تعديل العميل' : 'إضافة عميل', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: C.g)),
+        Text(edit ? 'تعديل العميل' : 'إضافة عميل', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: C.g)),
         const SizedBox(height: 14),
         inp('الاسم', name, required: true),
         inp('رقم الهاتف (مع رمز الدولة)', phone, type: TextInputType.phone, required: true, hint: '9677xxxxxxxx'),
@@ -4952,7 +5110,7 @@ class CaptainsPage extends StatelessWidget {
               Text(c.phone, style: const TextStyle(color: C.muted, fontSize: 12)),
             ]),
           ),
-          Switch(value: c.available, activeColor: C.g2, onChanged: (_) => context.read<AppStore>().toggleCaptain(c.id)),
+          Switch(value: c.available, activeColor: C.accent, onChanged: (_) => context.read<AppStore>().toggleCaptain(c.id)),
         ]),
         const SizedBox(height: 8),
         Row(children: [
@@ -5035,7 +5193,7 @@ class CaptainLedgerPage extends StatelessWidget {
     final purchases = s.purchases.where((x) => x.captainId == captainId).toList()..sort((a, b) => b.date.compareTo(a.date));
 
     return Scaffold(
-      appBar: AppBar(title: Text('حساب ${c.name}'), flexibleSpace: Container(decoration: const BoxDecoration(gradient: C.brandGradient))),
+      appBar: AppBar(title: Text('حساب ${c.name}'), flexibleSpace: Container(decoration: BoxDecoration(gradient: C.brandGradient))),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 700),
@@ -5046,7 +5204,7 @@ class CaptainLedgerPage extends StatelessWidget {
               child: Column(children: [
                 const Text('المطلوب توريده للمحل', style: TextStyle(color: Colors.white70)),
                 const SizedBox(height: 4),
-                Text(money(b.cashDue), style: const TextStyle(color: Color(0xFFFFE58B), fontSize: 28, fontWeight: FontWeight.w900)),
+                Text(money(b.cashDue), style: TextStyle(color: C.goldLight, fontSize: 28, fontWeight: FontWeight.w900)),
                 const SizedBox(height: 12),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(backgroundColor: C.gold, foregroundColor: C.dark),
@@ -5272,7 +5430,7 @@ class _CaptainAccountSheetState extends State<_CaptainAccountSheet> {
   @override
   Widget build(BuildContext context) {
     final c = widget.captain;
-    final title = Text('حساب تطبيق ${c.name}', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: C.g));
+    final title = Text('حساب تطبيق ${c.name}', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: C.g));
     if (!cloud.configured || !cloud.isOwner) {
       return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         title,
@@ -5379,7 +5537,7 @@ class _PurchaseFormState extends State<_PurchaseForm> {
     return Form(
       key: form,
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(edit ? 'تعديل المشتريات' : 'مشتريات خارجية جديدة', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: C.g)),
+        Text(edit ? 'تعديل المشتريات' : 'مشتريات خارجية جديدة', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: C.g)),
         const SizedBox(height: 14),
         inp('وصف المشتريات (مثال: عبوات بلاستيك)', title, required: true),
         inp('المبلغ المسلَّم للكابتن (YER)', given, type: numType, onChanged: (_) => setState(() {})),
@@ -5428,7 +5586,7 @@ class _CaptainFormState extends State<_CaptainForm> {
     return Form(
       key: form,
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(edit ? 'تعديل الكابتن' : 'إضافة كابتن', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: C.g)),
+        Text(edit ? 'تعديل الكابتن' : 'إضافة كابتن', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: C.g)),
         const SizedBox(height: 14),
         inp('الاسم', name, required: true),
         inp('رقم الهاتف (مع رمز الدولة)', phone, type: TextInputType.phone, required: true),
@@ -5872,7 +6030,7 @@ class _HomeShellState extends State<HomeShell> {
     return Scaffold(
       key: key,
       appBar: AppBar(
-        flexibleSpace: Container(decoration: const BoxDecoration(gradient: C.brandGradient)),
+        flexibleSpace: Container(decoration: BoxDecoration(gradient: C.brandGradient)),
         titleSpacing: 0,
         title: Row(children: [
           const SizedBox(width: 6),
@@ -5881,7 +6039,7 @@ class _HomeShellState extends State<HomeShell> {
           Flexible(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Text(s.settings.storeName, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
-              Text(titles[index], style: const TextStyle(fontSize: 10, color: C.gold, fontWeight: FontWeight.w700)),
+              Text(titles[index], style: TextStyle(fontSize: 10, color: C.gold, fontWeight: FontWeight.w700)),
             ]),
           ),
         ]),
@@ -5913,7 +6071,7 @@ class _HomeShellState extends State<HomeShell> {
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.fromLTRB(20, 56, 20, 22),
-                  decoration: const BoxDecoration(gradient: C.brandGradient),
+                  decoration: BoxDecoration(gradient: C.brandGradient),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Row(children: [
                       Avatar(s.settings.ownerImage, size: 56),
@@ -5921,7 +6079,7 @@ class _HomeShellState extends State<HomeShell> {
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text(s.settings.ownerName, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w900)),
-                          Text(s.settings.storeName, style: const TextStyle(color: C.gold, fontSize: 12, fontWeight: FontWeight.w700)),
+                          Text(s.settings.storeName, style: TextStyle(color: C.gold, fontSize: 12, fontWeight: FontWeight.w700)),
                         ]),
                       ),
                     ]),
@@ -6002,6 +6160,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final raw = await loadPersisted();
   await cloud.load();
+  cloud._applyBrand();
   final store = AppStore()..init(raw);
   await store.migrateImages();
   WidgetsBinding.instance.addObserver(_LifeObserver(store));
@@ -6052,16 +6211,16 @@ class _SplashGateState extends State<_SplashGate> {
           : Scaffold(
               key: const ValueKey('splash'),
               body: Container(
-                decoration: const BoxDecoration(gradient: C.brandGradient),
+                decoration: BoxDecoration(gradient: C.brandGradient),
                 child: Center(
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
                     Avatar(s.settings.logoPath, size: 110, fallback: Icons.eco_rounded),
                     const SizedBox(height: 18),
                     Text(s.settings.storeName, style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w900)),
                     const SizedBox(height: 6),
-                    if (s.settings.storeAddress.isNotEmpty) Text(s.settings.storeAddress, style: const TextStyle(color: C.gold, fontWeight: FontWeight.w700)),
+                    if (s.settings.storeAddress.isNotEmpty) Text(s.settings.storeAddress, style: TextStyle(color: C.gold, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 28),
-                    const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.5, color: C.gold)),
+                    SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.5, color: C.gold)),
                   ]),
                 ),
               ),
@@ -6075,9 +6234,12 @@ class SaladBarApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppStore>();
-    return MaterialApp(
+    return ListenableBuilder(
+      listenable: cloud,
+      builder: (context, _) => MaterialApp(
+      key: ValueKey('app${C.rev}'),
       debugShowCheckedModeBanner: false,
-      title: 'سلطة بار',
+      title: kBrandName,
       theme: buildTheme(),
       scaffoldMessengerKey: messengerKey,
       builder: (context, child) => Directionality(textDirection: TextDirection.rtl, child: child!),
@@ -6087,10 +6249,11 @@ class SaladBarApp extends StatelessWidget {
           builder: (context, _) {
             if (!cloud.signedIn) return const PlatformLogin();
             if (cloud.isSuper) return const AdminHome();
-            return TenantGate(child: cloud.isCaptain ? const CaptainHome() : const HomeShell());
+            return TenantGate(child: cloud.isCustomer ? const CustomerHome() : (cloud.isCaptain ? const CaptainHome() : const HomeShell()));
           },
         ),
       ),
+    ),
     );
   }
 }
@@ -6200,11 +6363,11 @@ class _CaptainHomeState extends State<CaptainHome> {
     final titles = ['طلباتي الحالية', 'الطلبات المنتهية', 'حسابي'];
     return Scaffold(
       appBar: AppBar(
-        flexibleSpace: Container(decoration: const BoxDecoration(gradient: C.brandGradient)),
+        flexibleSpace: Container(decoration: BoxDecoration(gradient: C.brandGradient)),
         titleSpacing: 12,
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           Text(store, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
-          Text('${titles[tab]} • ${cloud.name ?? ''}', style: const TextStyle(fontSize: 10, color: C.gold, fontWeight: FontWeight.w700)),
+          Text('${titles[tab]} • ${cloud.name ?? ''}', style: TextStyle(fontSize: 10, color: C.gold, fontWeight: FontWeight.w700)),
         ]),
         actions: [
           IconButton(tooltip: 'تحديث', icon: const Icon(Icons.refresh_rounded), onPressed: _load),
@@ -6284,7 +6447,7 @@ class _CaptainHomeState extends State<CaptainHome> {
       accent: statusColor(st),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Text('#$id', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17, color: C.g)),
+          Text('#$id', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17, color: C.g)),
           const SizedBox(width: 8),
           Expanded(child: Text('${o['customerName'] ?? '-'}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15), overflow: TextOverflow.ellipsis)),
           Badge2(statusLabel(st), statusColor(st)),
@@ -6315,7 +6478,7 @@ class _CaptainHomeState extends State<CaptainHome> {
                 textAlign: TextAlign.center, style: TextStyle(color: due > 0 ? C.orange : C.g2, fontWeight: FontWeight.w900, fontSize: 13)),
             if (due > 0) ...[
               const SizedBox(height: 2),
-              Text(money(due), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: C.dark)),
+              Text(money(due), style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: C.dark)),
               Text('يُورَّد للمحل: ${money(_d(o['goodsDue']))} • أجرتك: ${money(fee)} (تبقى معك)',
                   textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, color: C.muted)),
             ] else
@@ -6339,7 +6502,7 @@ class _CaptainHomeState extends State<CaptainHome> {
               ? null
               : () async {
                   if (await confirmDialog(context, 'تأكيد تسليم الطلب #$id للعميل؟', yes: 'تم التسليم')) _set(o, 'done');
-                }, colors: const [Color(0xFF1F6F43), C.g2]),
+                }, colors: [C.g, C.g2]),
         ],
       ]),
     );
@@ -6362,7 +6525,7 @@ class _CaptainHomeState extends State<CaptainHome> {
     return ListView(padding: const EdgeInsets.all(14), children: [
       LuxCard(
         child: Row(children: [
-          const CircleAvatar(radius: 26, backgroundColor: Color(0xFFEAF4ED), child: Icon(Icons.two_wheeler_rounded, color: C.g, size: 28)),
+          CircleAvatar(radius: 26, backgroundColor: C.tint, child: Icon(Icons.two_wheeler_rounded, color: C.g, size: 28)),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -6386,7 +6549,7 @@ class _CaptainHomeState extends State<CaptainHome> {
           child: Column(children: [
             Text(net > 0 ? 'الصافي: لي على المحل' : net < 0 ? 'الصافي: عليّ للمحل' : 'الحساب متساوٍ', style: const TextStyle(color: Colors.white70)),
             const SizedBox(height: 4),
-            Text(money(net.abs()), style: const TextStyle(color: Color(0xFFFFE58B), fontSize: 26, fontWeight: FontWeight.w900)),
+            Text(money(net.abs()), style: TextStyle(color: C.goldLight, fontSize: 26, fontWeight: FontWeight.w900)),
           ]),
         ),
         if (at != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text('آخر تحديث: ${dateText(at)}', textAlign: TextAlign.center, style: const TextStyle(color: C.muted, fontSize: 11))),
