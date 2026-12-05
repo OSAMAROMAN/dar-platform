@@ -11,6 +11,12 @@ on:
       admin:
         description: 'نسخة مدير المنصة؟ (true أو false)'
         default: 'false'
+      primary:
+        description: 'اللون الأساسي للأيقونة HEX (مثال: 1B4D3E)'
+        default: '1B4D3E'
+      secondary:
+        description: 'اللون الثانوي للأيقونة HEX (مثال: D4AF37)'
+        default: 'D4AF37'
   push:
     branches: [main, master]
 
@@ -109,11 +115,24 @@ jobs:
           PY
 
       - name: App icon
+        env:
+          PRIMARY: ${{ inputs.primary || '1B4D3E' }}
+          SECONDARY: ${{ inputs.secondary || 'D4AF37' }}
         run: |
           python3 -m pip install pillow
           python3 - <<'PY'
           import os, sys, math
           from PIL import Image, ImageDraw
+          import os, colorsys
+          def hx(h):
+              h = h.strip().lstrip('#')
+              return tuple(int(h[i:i+2], 16) for i in (0, 2, 4))
+          P = hx(os.environ.get('PRIMARY', '1B4D3E')); G = hx(os.environ.get('SECONDARY', 'D4AF37'))
+          def adj(c, f):
+              h, l, s = colorsys.rgb_to_hls(*[v / 255 for v in c])
+              r, g, b = colorsys.hls_to_rgb(h, min(1, max(0, l * f)), s)
+              return (int(r * 255), int(g * 255), int(b * 255))
+          C1 = adj(P, .45); C2 = adj(P, 1.15)
           S = 1024
           img = Image.new('RGBA', (S, S), (0, 0, 0, 0))
           d = ImageDraw.Draw(img)
@@ -123,14 +142,14 @@ jobs:
           for y in range(S):
               for x in range(S):
                   t = (x * 0.4 + y * 0.6) / S
-                  r = int(13 + (36 - 13) * t); g = int(45 + (93 - 45) * t); b = int(36 + (71 - 36) * t)
+                  r = int(C1[0] + (C2[0] - C1[0]) * t); g = int(C1[1] + (C2[1] - C1[1]) * t); b = int(C1[2] + (C2[2] - C1[2]) * t)
                   px[x, y] = (r, g, b, 255)
           mask = Image.new('L', (S, S), 0)
           ImageDraw.Draw(mask).rounded_rectangle((0, 0, S - 1, S - 1), radius=230, fill=255)
           img.paste(bg, (0, 0), mask)
           d = ImageDraw.Draw(img)
           # حلقة ذهبية
-          d.ellipse((190, 190, 834, 834), outline=(212, 175, 55, 255), width=26)
+          d.ellipse((190, 190, 834, 834), outline=G + (255,), width=26)
           # ورقة بيضاء (شكل ورقة نبات)
           cx, cy = 512, 512
           pts = []
@@ -145,11 +164,11 @@ jobs:
           right = [(cx + 215 * math.sin(math.pi * (i / 40)), cy + 250 - 500 * (i / 40)) for i in range(40, -1, -1)]
           d.polygon(left + right, fill=(255, 255, 255, 255))
           # عرق الورقة
-          d.line((cx, cy + 250, cx, cy - 250), fill=(36, 93, 71, 255), width=14)
+          d.line((cx, cy + 250, cx, cy - 250), fill=C2 + (255,), width=14)
           for k in range(1, 5):
               y = cy + 250 - k * 100
-              d.line((cx, y, cx - 90, y - 60), fill=(36, 93, 71, 255), width=9)
-              d.line((cx, y, cx + 90, y - 60), fill=(36, 93, 71, 255), width=9)
+              d.line((cx, y, cx - 90, y - 60), fill=C2 + (255,), width=9)
+              d.line((cx, y, cx + 90, y - 60), fill=C2 + (255,), width=9)
           out = 'android/app/src/main/res'
           sizes = {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}
           if out:
@@ -169,12 +188,6 @@ jobs:
               if (p.plugins.hasPlugin('com.android.library')) {
                 p.android.compileSdkVersion 36
               }
-              if (p.hasProperty('android') && p.android.hasProperty('lint')) {
-                p.android.lint {
-                  checkReleaseBuilds = false
-                  abortOnError = false
-                }
-              }
             }
           }
           GR
@@ -184,7 +197,10 @@ jobs:
         env:
           BRAND_NAME: ${{ inputs.brand_name || 'DAR' }}
           ADMIN: ${{ inputs.admin || 'false' }}
-        run: flutter build apk --release --build-number=${{ github.run_number }} --build-name=1.0.${{ github.run_number }} --dart-define=BUILD=${{ github.run_number }} --dart-define=BRAND_NAME="$BRAND_NAME" --dart-define=ADMIN=$ADMIN
+          APP_ID: ${{ inputs.app_id || 'app' }}
+        run: |
+          if [ "$ADMIN" = "true" ]; then TENANT=""; else TENANT=$(echo "$APP_ID" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9'); fi
+          flutter build apk --release --build-number=${{ github.run_number }} --build-name=1.0.${{ github.run_number }} --dart-define=BUILD=${{ github.run_number }} --dart-define=BRAND_NAME="$BRAND_NAME" --dart-define=ADMIN=$ADMIN --dart-define=TENANT_ID=$TENANT
 
       - uses: actions/upload-artifact@v4
         with:
