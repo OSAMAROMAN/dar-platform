@@ -196,7 +196,7 @@ jobs:
           APP_ID: ${{ inputs.app_id || 'app' }}
         run: |
           if [ "$ADMIN" = "true" ]; then TENANT=""; else TENANT=$(echo "$APP_ID" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9'); fi
-          flutter build apk --release -x lintVitalAnalyzeRelease -x checkReleaseBuilds --build-number=${{ github.run_number }} --build-name=1.0.${{ github.run_number }} --dart-define=BUILD=${{ github.run_number }} --dart-define=BRAND_NAME="$BRAND_NAME" --dart-define=ADMIN=$ADMIN --dart-define=TENANT_ID=$TENANT
+          flutter build apk --release --build-number=${{ github.run_number }} --build-name=1.0.${{ github.run_number }} --dart-define=BUILD=${{ github.run_number }} --dart-define=BRAND_NAME="$BRAND_NAME" --dart-define=ADMIN=$ADMIN --dart-define=TENANT_ID=$TENANT
 
       - uses: actions/upload-artifact@v4
         with:
