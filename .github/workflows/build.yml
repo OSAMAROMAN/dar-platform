@@ -67,12 +67,16 @@ jobs:
       - name: Sign with permanent key
         env:
           APP_ID: ${{ inputs.app_id || 'app' }}
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
-          test -f dar.jks || (echo "ملف dar.jks غير موجود في المستودع" && exit 1)
+          if [ -n "$KS_B64" ]; then echo "$KS_B64" | base64 -d > dar.jks; fi
+          test -f dar.jks || (echo "لا يوجد مفتاح توقيع: أضف السر KEYSTORE_BASE64 في GitHub (Settings ← Secrets)" && exit 1)
+          test -n "$KS_PASS" || (echo "أضف السر KEYSTORE_PASSWORD في GitHub (Settings ← Secrets)" && exit 1)
           cp dar.jks android/app/dar.jks
           python3 - <<'PY'
           import os, re
-          PW = 'HqNcoHtqZ3sVwfGukfa9'
+          PW = os.environ['KS_PASS']
           kts = 'android/app/build.gradle.kts'
           gr = 'android/app/build.gradle'
           if os.path.exists(kts):
@@ -89,7 +93,6 @@ jobs:
               buildTypes {'''
               s = s.replace('buildTypes {', block, 1)
               s, n = re.subn(r'signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)', 'signingConfig = signingConfigs.getByName("release")', s)
-              s = s.replace('release {', 'release {\n            signingConfig = signingConfigs.getByName("release")')
           else:
               p = gr
               s = open(p, encoding='utf-8').read()
@@ -106,7 +109,8 @@ jobs:
               s, n = re.subn(r'signingConfig\s+signingConfigs\.debug', 'signingConfig signingConfigs.release', s)
           if n == 0:
               raise SystemExit('تعذر ضبط التوقيع في ' + p)
-          app_id = re.sub(r'[^a-z0-9]', '', os.environ.get('APP_ID', 'app').lower()) or 'app'
+          import os as _os
+          app_id = re.sub(r'[^a-z0-9]', '', _os.environ.get('APP_ID', 'app').lower()) or 'app'
           s, n2 = re.subn(r'(applicationId\s*=?\s*)"[^"]+"', lambda m: m.group(1) + '"com.dar.' + app_id + '"', s)
           if n2 == 0:
               raise SystemExit('تعذر ضبط معرّف الحزمة')
@@ -116,13 +120,16 @@ jobs:
 
       - name: App icon
         env:
+          ADMIN: ${{ inputs.admin || 'false' }}
+          APP_ID: ${{ inputs.app_id || 'app' }}
           PRIMARY: ${{ inputs.primary || '1B4D3E' }}
           SECONDARY: ${{ inputs.secondary || 'D4AF37' }}
         run: |
           python3 -m pip install pillow
           python3 - <<'PY'
-          import os, math, colorsys
+          import os, sys, math
           from PIL import Image, ImageDraw
+          import os, colorsys
           def hx(h):
               h = h.strip().lstrip('#')
               return tuple(int(h[i:i+2], 16) for i in (0, 2, 4))
@@ -134,6 +141,8 @@ jobs:
           C1 = adj(P, .45); C2 = adj(P, 1.15)
           S = 1024
           img = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+          d = ImageDraw.Draw(img)
+          # خلفية: مربع بزوايا دائرية بتدرج أخضر
           bg = Image.new('RGBA', (S, S))
           px = bg.load()
           for y in range(S):
@@ -145,44 +154,62 @@ jobs:
           ImageDraw.Draw(mask).rounded_rectangle((0, 0, S - 1, S - 1), radius=230, fill=255)
           img.paste(bg, (0, 0), mask)
           d = ImageDraw.Draw(img)
+          # حلقة ذهبية
           d.ellipse((190, 190, 834, 834), outline=G + (255,), width=26)
+          # ورقة بيضاء (شكل ورقة نبات)
           cx, cy = 512, 512
+          pts = []
+          for i in range(0, 181):
+              a = math.radians(i)
+              pts.append((cx + 175 * math.sin(a) * (1 - 0.0), cy - 250 * math.cos(a) * 0.98 + 0))
+          # شكل ورقة: قوسان متقابلان
+          leaf = []
+          for t in [i / 40 for i in range(41)]:
+              leaf.append((cx - 210 * math.sin(math.pi * t) * 0.9 + 0, cy + 250 - 500 * t))
           left = [(cx - 215 * math.sin(math.pi * (i / 40)), cy + 250 - 500 * (i / 40)) for i in range(41)]
           right = [(cx + 215 * math.sin(math.pi * (i / 40)), cy + 250 - 500 * (i / 40)) for i in range(40, -1, -1)]
           d.polygon(left + right, fill=(255, 255, 255, 255))
+          # عرق الورقة
           d.line((cx, cy + 250, cx, cy - 250), fill=C2 + (255,), width=14)
           for k in range(1, 5):
               y = cy + 250 - k * 100
               d.line((cx, y, cx - 90, y - 60), fill=C2 + (255,), width=9)
               d.line((cx, y, cx + 90, y - 60), fill=C2 + (255,), width=9)
           out = 'android/app/src/main/res'
+          import io, base64, json, re, urllib.request
+          logo = None
+          if os.environ.get('ADMIN', 'false') != 'true':
+              try:
+                  cfg = open('lib/cloud_config.dart', encoding='utf-8').read()
+                  db = re.search(r"kFbDbUrl\s*=\s*'([^']+)'", cfg).group(1).rstrip('/')
+                  app = re.sub(r'[^a-z0-9]', '', os.environ.get('APP_ID', '').lower())
+                  data = json.loads(urllib.request.urlopen(db + '/tenantAssets/' + app + '/logo.json', timeout=20).read().decode())
+                  if isinstance(data, str) and ',' in data:
+                      logo = Image.open(io.BytesIO(base64.b64decode(data.split(',', 1)[1]))).convert('RGBA')
+                      print('client logo applied')
+              except Exception as e:
+                  print('no client logo:', e)
+          if logo is not None:
+              d.ellipse((200, 200, 824, 824), fill=(255, 255, 255, 255))
+              logo.thumbnail((540, 540))
+              img.paste(logo, ((S - logo.width) // 2, (S - logo.height) // 2), logo)
           sizes = {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}
-          for k, v in sizes.items():
-              dd = os.path.join(out, 'mipmap-' + k)
-              os.makedirs(dd, exist_ok=True)
-              img.resize((v, v), Image.LANCZOS).save(os.path.join(dd, 'ic_launcher.png'))
+          if out:
+              for k, v in sizes.items():
+                  dd = os.path.join(out, 'mipmap-' + k)
+                  os.makedirs(dd, exist_ok=True)
+                  img.resize((v, v), Image.LANCZOS).save(os.path.join(dd, 'ic_launcher.png'))
           print('icons written')
           PY
 
-      - name: Force compileSdk 36 and disable lint for all modules
+      - name: Force compileSdk 36 for plugins
         run: |
           mkdir -p ~/.gradle/init.d
-          cat > ~/.gradle/init.d/fix-android.gradle <<'GR'
+          cat > ~/.gradle/init.d/fix-compilesdk.gradle <<'GR'
           allprojects {
             afterEvaluate { p ->
-              if (p.plugins.hasPlugin('com.android.application') || p.plugins.hasPlugin('com.android.library')) {
+              if (p.plugins.hasPlugin('com.android.library')) {
                 p.android.compileSdkVersion 36
-              }
-              if (p.hasProperty('android') && p.android.hasProperty('lint')) {
-                p.android.lint {
-                  checkReleaseBuilds false
-                  abortOnError false
-                }
-              }
-            }
-            tasks.configureEach { t ->
-              if (t.name.toLowerCase().contains('lint')) {
-                t.enabled = false
               }
             }
           }
@@ -196,9 +223,14 @@ jobs:
           APP_ID: ${{ inputs.app_id || 'app' }}
         run: |
           if [ "$ADMIN" = "true" ]; then TENANT=""; else TENANT=$(echo "$APP_ID" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9'); fi
-          flutter build apk --release --build-number=${{ github.run_number }} --build-name=1.0.${{ github.run_number }} --dart-define=BUILD=${{ github.run_number }} --dart-define=BRAND_NAME="$BRAND_NAME" --dart-define=ADMIN=$ADMIN --dart-define=TENANT_ID=$TENANT
+          flutter build apk --release --obfuscate --split-debug-info=build/symbols --build-number=${{ github.run_number }} --build-name=1.0.${{ github.run_number }} --dart-define=BUILD=${{ github.run_number }} --dart-define=BRAND_NAME="$BRAND_NAME" --dart-define=ADMIN=$ADMIN --dart-define=TENANT_ID=$TENANT
 
       - uses: actions/upload-artifact@v4
         with:
           name: dar-apk-${{ inputs.app_id || 'app' }}
           path: build/app/outputs/flutter-apk/app-release.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dar-symbols-${{ inputs.app_id || 'app' }}-${{ github.run_number }}
+          path: build/symbols
