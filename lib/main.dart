@@ -419,7 +419,7 @@ class AppSettings {
   double loyaltyEarn, loyaltyValue; // earn: كل كم ريال = نقطة (0 = معطّل) ، value: قيمة النقطة بالريال
   String menuUrl;
   bool onlineEnabled, onlineOpen;
-  String menuKey, onlineNote;
+  String menuKey, onlineNote, logoAt;
   double onlineFee, minOrder;
   List<Map<String, dynamic>> payMethods;
   AppSettings({
@@ -440,6 +440,7 @@ class AppSettings {
     this.onlineOpen = true,
     this.menuKey = '',
     this.onlineNote = '',
+    this.logoAt = '',
     this.onlineFee = 500,
     this.minOrder = 0,
     List<Map<String, dynamic>>? payMethods,
@@ -472,6 +473,7 @@ class AppSettings {
         'onlineOpen': onlineOpen,
         'menuKey': menuKey,
         'onlineNote': onlineNote,
+        'logoAt': logoAt,
         'onlineFee': onlineFee,
         'minOrder': minOrder,
         'payMethods': payMethods,
@@ -492,6 +494,7 @@ class AppSettings {
       onlineOpen: j['onlineOpen'] ?? true,
       menuKey: j['menuKey'] ?? '',
       onlineNote: j['onlineNote'] ?? '',
+      logoAt: j['logoAt'] ?? '',
       onlineFee: j['onlineFee'] == null ? 500 : _d(j['onlineFee']),
       minOrder: _d(j['minOrder']),
       payMethods: j['payMethods'] is List ? [for (final e in (j['payMethods'] as List)) Map<String, dynamic>.from(e as Map)] : null,
@@ -923,6 +926,12 @@ class Balances {
 //  الألوان والثيم
 // ====================================================================
 
+/// عملة المشروع (من بيانات الاشتراك)
+class Cur {
+  static String code = 'YER';
+  static const list = ['YER', 'SAR', 'USD', 'AED', 'EGP', 'KWD', 'QAR', 'OMR', 'BHD', 'JOD'];
+}
+
 class C {
   // ---- ألوان الهوية: تتغير حسب العميل أثناء التشغيل ----
   static Color g = const Color(0xFF1B4D3E);
@@ -1080,7 +1089,7 @@ String _fmt(num v) {
 }
 
 String _p2(int n) => n.toString().padLeft(2, '0');
-String money(num v) => '${_fmt(v)} YER';
+String money(num v) => '${_fmt(v)} ${Cur.code}';
 String qtyText(num v) => _fmt(v);
 String dateText(DateTime d) => '${d.year}/${_p2(d.month)}/${_p2(d.day)}  ${_p2(d.hour)}:${_p2(d.minute)}';
 String dayKey(DateTime d) => '${d.year}-${_p2(d.month)}-${_p2(d.day)}';
@@ -1591,6 +1600,14 @@ class CloudService extends ChangeNotifier {
         mustChange = j['mustChange'] == true;
         tenant = j['tenant'] is Map ? Map<String, dynamic>.from(j['tenant']) : null;
         tenantAt = j['tenantAt'] == null ? null : DateTime.tryParse('${j['tenantAt']}');
+        _srvMs = (j['srvMs'] as num?)?.toInt();
+        _syncSrv = (j['syncSrv'] as num?)?.toInt();
+        _wallAtSync = (j['wallAtSync'] as num?)?.toInt() ?? 0;
+        _lastWall = (j['lastWall'] as num?)?.toInt() ?? 0;
+        annSeen = '${j['annSeen'] ?? ''}';
+        remDay = '${j['remDay'] ?? ''}';
+        final wallNow = DateTime.now().millisecondsSinceEpoch;
+        if (_lastWall > 0 && wallNow < _lastWall - 120000) clockSuspect = true;
         // جلسة قديمة بلا رمز تجديد: تُعتبر منتهية
         if (refreshToken == null) {
           uid = null;
@@ -1619,6 +1636,12 @@ class CloudService extends ChangeNotifier {
               'mustChange': mustChange,
               'tenant': tenant,
               'tenantAt': tenantAt?.toIso8601String(),
+              'srvMs': _srvMs,
+              'syncSrv': _syncSrv,
+              'wallAtSync': _wallAtSync,
+              'lastWall': _lastWall,
+              'annSeen': annSeen,
+              'remDay': remDay,
             }),
             flush: true);
       }
@@ -1699,13 +1722,54 @@ class CloudService extends ChangeNotifier {
         'DELETE' => http.delete(uri, headers: h),
         _ => http.patch(uri, headers: h, body: jsonEncode(body)),
       };
-      return await f.timeout(const Duration(seconds: 25));
+      final r = await f.timeout(const Duration(seconds: 25));
+      _noteServerTime(r);
+      return r;
     } catch (_) {
       return null;
     }
   }
 
-  static const _global = ['users', 'tenants', 'plans', 'platform'];
+  // ---- الوقت الموثوق: يُؤخذ من خادم Firebase لا من ساعة الجهاز ----
+  int? _srvMs, _syncSrv;
+  int _wallAtSync = 0, _lastWall = 0;
+  final Stopwatch _sw = Stopwatch();
+  bool clockSuspect = false;
+  String annSeen = '', remDay = '';
+
+  void _noteServerTime(http.Response r) {
+    final d = r.headers['date'];
+    if (d == null) return;
+    try {
+      _srvMs = HttpDate.parse(d).millisecondsSinceEpoch;
+      _sw
+        ..reset()
+        ..start();
+      _wallAtSync = DateTime.now().millisecondsSinceEpoch;
+      _lastWall = _wallAtSync;
+      clockSuspect = false;
+    } catch (_) {}
+  }
+
+  /// الوقت الحالي بتوقيت الخادم: أثناء الجلسة بساعة رتيبة لا تتأثر بتغيير الجهاز
+  int get trustedNowMs {
+    final wall = DateTime.now().millisecondsSinceEpoch;
+    final srv = _srvMs;
+    if (srv == null) return wall;
+    if (_sw.isRunning) return srv + _sw.elapsedMilliseconds;
+    final el = wall - _wallAtSync;
+    return srv + (el > 0 ? el : 0);
+  }
+
+  /// يُستدعى كل دقيقة: يكشف رجوع ساعة الجهاز للخلف
+  void tickClock() {
+    final wall = DateTime.now().millisecondsSinceEpoch;
+    if (!_sw.isRunning && _lastWall > 0 && wall < _lastWall - 120000) clockSuspect = true;
+    if (wall > _lastWall) _lastWall = wall;
+    _store();
+  }
+
+  static const _global = ['users', 'tenants', 'plans', 'platform', 'auditLog', 'tenantAssets', 'tenantUsage', 'tenantsAdmin'];
 
   /// مسارات بيانات العميل تُحفظ تحت t/{tid}/ لعزل كل مشروع
   String _p(String path) {
@@ -1873,6 +1937,11 @@ class CloudService extends ChangeNotifier {
   }
 
   void _applyBrand() {
+    final cur = '${tenant?['currency'] ?? 'YER'}';
+    if (cur != Cur.code) {
+      Cur.code = cur;
+      C.rev++;
+    }
     final b = tenant?['brand'];
     if (b is Map) {
       C.apply('${b['primary']}', '${b['secondary']}');
@@ -1889,6 +1958,7 @@ class CloudService extends ChangeNotifier {
       if (j is Map) {
         tenant = Map<String, dynamic>.from(j);
         tenantAt = DateTime.now();
+        _syncSrv = _srvMs ?? trustedNowMs;
         _applyBrand();
         await _store();
         notifyListeners();
@@ -1902,12 +1972,13 @@ class CloudService extends ChangeNotifier {
     final t = tenant;
     if (t == null) return 'unverified';
     if ('${t['status']}' != 'active') return 'suspended';
-    final now = DateTime.now().millisecondsSinceEpoch;
+    final now = trustedNowMs;
     final lock = (t['lockAt'] as num?)?.toInt() ?? 0;
     final exp = (t['expiresAt'] as num?)?.toInt() ?? 0;
     if (lock > 0 && now > lock) return 'locked';
-    final at = tenantAt;
-    if (at != null && DateTime.now().difference(at).inDays >= 3) return 'offline';
+    if (clockSuspect && !_sw.isRunning) return 'offline';
+    final ss = _syncSrv;
+    if (ss != null && now - ss >= 3 * 86400000) return 'offline';
     if (exp > 0 && now > exp) return 'grace';
     return 'ok';
   }
@@ -1919,15 +1990,37 @@ class CloudService extends ChangeNotifier {
 
   int? get daysLeft {
     final e = expiresAt;
-    return e == null ? null : (e.difference(DateTime.now()).inHours / 24).ceil();
+    return e == null ? null : ((e.millisecondsSinceEpoch - trustedNowMs) / 86400000).ceil();
   }
 
   Map<String, dynamic> get plan => Map<String, dynamic>.from((tenant?['plan'] as Map?) ?? {});
   int get maxCaptains => (plan['maxCaptains'] as num?)?.toInt() ?? 0;
   int get maxItems => (plan['maxItems'] as num?)?.toInt() ?? 0;
+  int get maxOrders => (plan['maxOrders'] as num?)?.toInt() ?? 0;
   bool get planWeb => plan['web'] != false;
   bool get planCaptainApp => plan['captainApp'] != false;
   Map<String, dynamic> get support => Map<String, dynamic>.from((tenant?['support'] as Map?) ?? {});
+
+  Future<void> audit(String action, String target, [String detail = '']) async {
+    await _db('POST', 'auditLog', body: {'at': {'.sv': 'timestamp'}, 'by': email ?? '', 'action': action, 'target': target, 'detail': detail});
+  }
+
+  Future<String?> fetchLogo() async {
+    final r = await _db('GET', 'tenantAssets/$tid/logo');
+    if (!_ok(r)) return null;
+    final j = jsonDecode(r!.body);
+    return j is String ? j : null;
+  }
+
+  Future<List<Map<String, dynamic>>> fetchAnnouncements() async {
+    final r = await _db('GET', 'platform/announcements', q: {'orderBy': '"\$key"', 'limitToLast': '6'});
+    if (!_ok(r)) return [];
+    final j = jsonDecode(r!.body);
+    if (j is! Map) return [];
+    final out = [for (final e in j.entries) if (e.value is Map) {...Map<String, dynamic>.from(e.value as Map), '_id': '${e.key}'}];
+    out.sort((a, b) => '${a['_id']}'.compareTo('${b['_id']}'));
+    return out;
+  }
 
   // ---- المنصة: إدارة العملاء (مدير المنصة) ----
   Future<Map<String, dynamic>?> adminGet(String path, {Map<String, String>? q}) async {
@@ -1943,6 +2036,7 @@ class CloudService extends ChangeNotifier {
   }
 
   Future<bool> adminPut(String path, Object? body) async => _ok(await _db('PUT', path, body: body));
+  Future<bool> adminPost(String path, Object? body) async => _ok(await _db('POST', path, body: body));
   Future<bool> adminPatch(String path, Map<String, dynamic> body) async => _ok(await _db('PATCH', path, body: body));
   Future<bool> adminDelete(String path) async => _ok(await _db('DELETE', path));
 
@@ -2521,6 +2615,7 @@ class AppStore extends ChangeNotifier {
     if (data.length > 9000000) data = await exportJsonFull(compact: true, images: false);
     final ok = await cloud.putBackup(data);
     if (ok) {
+      lastBackupBytes = data.length;
       lastBackupAt = DateTime.now();
       _backupDirty = false;
       notifyListeners();
@@ -2853,6 +2948,9 @@ class AppStore extends ChangeNotifier {
     Future.delayed(const Duration(seconds: 12), () {
       if (cloud.isOwner && settings.onlineEnabled) publishMenuNow(force: true);
     });
+    _usageTimer?.cancel();
+    _usageTimer = Timer.periodic(const Duration(hours: 6), (_) => pushUsage());
+    Future.delayed(const Duration(seconds: 50), pushUsage);
     fullSync();
   }
 
@@ -2861,6 +2959,7 @@ class AppStore extends ChangeNotifier {
     _poll = null;
     _backupTimer?.cancel();
     _menuTimer?.cancel();
+    _usageTimer?.cancel();
   }
 
   Future<void> pollCloud() async {
@@ -2996,7 +3095,10 @@ class AppStore extends ChangeNotifier {
   Future<void> _sendImg(String id, String? path) async {
     if (path == null || path.isEmpty || _imgSig[id] == path) return;
     final t = await _thumb(path);
-    if (t != null && await cloud.putMenuImg(id, t)) _imgSig[id] = path;
+    if (t != null && await cloud.putMenuImg(id, t)) {
+      _imgSig[id] = path;
+      _imgLen[id] = t.length;
+    }
   }
 
   /// ينشر القائمة (والصور المصغّرة عند تغيّرها) للعملاء
@@ -3021,6 +3123,52 @@ class AppStore extends ChangeNotifier {
       notifyListeners();
     }
     return ok;
+  }
+
+  int lastBackupBytes = 0;
+  final Map<String, int> _imgLen = {};
+  Timer? _usageTimer;
+
+  int ordersThisMonth() {
+    final n = DateTime.fromMillisecondsSinceEpoch(cloud.trustedNowMs);
+    return orders.where((o) => o.status != 'cancel' && o.date.year == n.year && o.date.month == n.month).length;
+  }
+
+  String? orderLimitProblem() {
+    final m = cloud.maxOrders;
+    if (m > 0 && ordersThisMonth() >= m) return 'وصلت للحد الشهري للطلبات في باقتك ($m). للترقية تواصل مع مزوّد الخدمة';
+    return null;
+  }
+
+  Future<void> pushUsage() async {
+    if (!cloud.isOwner || cloud.tid == null) return;
+    final n = DateTime.fromMillisecondsSinceEpoch(cloud.trustedNowMs);
+    await cloud.adminPut('tenantUsage/${cloud.tid}', {
+      'month': '${n.year}-${_p2(n.month)}',
+      'ordersMonth': ordersThisMonth(),
+      'ordersTotal': orders.length,
+      'items': products.length,
+      'customers': customers.length,
+      'captains': captains.length,
+      'backupBytes': lastBackupBytes,
+      'menuBytes': _imgLen.values.fold<int>(0, (a, b) => a + b),
+      'build': kBuild,
+      'seen': {'.sv': 'timestamp'},
+    });
+  }
+
+  /// يطبّق شعار العميل الذي رفعه مدير المنصة
+  Future<void> syncTenantLogo() async {
+    final at = '${cloud.tenant?['logoAt'] ?? ''}';
+    if (at.isEmpty || at == settings.logoAt || !cloud.isOwner) return;
+    final d = await cloud.fetchLogo();
+    if (d == null) return;
+    final path = await saveDataUrl(d);
+    if (path != null) {
+      settings.logoPath = path;
+      settings.logoAt = at;
+      _save();
+    }
   }
 
   Future<void> refreshWeb() async {
@@ -3068,6 +3216,8 @@ class AppStore extends ChangeNotifier {
 
   /// يحوّل الطلب الوارد إلى طلب حقيقي في النظام
   Future<({Order? order, String? error})> acceptWebOrder(Map<String, dynamic> w, {required int captainId, required double fee, required bool paidOk}) async {
+    final lim = orderLimitProblem();
+    if (lim != null) return (order: null, error: lim);
     final key = '${w['_key']}';
     final cm = Map<String, dynamic>.from((w['customer'] as Map?) ?? {});
     final pm = Map<String, dynamic>.from((w['payment'] as Map?) ?? {});
@@ -4025,7 +4175,7 @@ class _OrderFormPageState extends State<OrderFormPage> {
             LuxCard(
               child: Column(children: [
                 Row(children: [
-                  Expanded(child: TextField(controller: delivery, keyboardType: numType, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'رسوم التوصيل (YER)'))),
+                  Expanded(child: TextField(controller: delivery, keyboardType: numType, onChanged: (_) => setState(() {}), decoration: InputDecoration(labelText: 'رسوم التوصيل (${Cur.code})'))),
                   const SizedBox(width: 10),
                   Expanded(
                     child: DropdownButtonFormField<String>(
@@ -4151,6 +4301,10 @@ class _OrderFormPageState extends State<OrderFormPage> {
   void _save(BuildContext context, AppStore s) {
     if (cart.isEmpty) return toast(context, 'أضف صنفاً واحداً على الأقل');
     if (customerId == null || captainId == null) return toast(context, 'اختر العميل والكابتن');
+    if (widget.edit == null) {
+      final lim = s.orderLimitProblem();
+      if (lim != null) return toast(context, lim);
+    }
     for (final l in cart) {
       if (l.qty <= 0) return toast(context, 'أدخل كمية صحيحة للصنف ${l.p.name}');
       if (l.qty > _avail(l.p)) return toast(context, 'الكمية المطلوبة من ${l.p.name} أكبر من المخزون (${qtyText(_avail(l.p))})');
@@ -4748,7 +4902,7 @@ class _ProductFormState extends State<_ProductForm> {
           },
         ),
         inp('اسم الصنف', name, required: true),
-        inp('السعر (YER)', price, type: numType, required: true),
+        inp('السعر (${Cur.code})', price, type: numType, required: true),
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: DropdownButtonFormField<String>(
@@ -5540,7 +5694,7 @@ class _PurchaseFormState extends State<_PurchaseForm> {
         Text(edit ? 'تعديل المشتريات' : 'مشتريات خارجية جديدة', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: C.g)),
         const SizedBox(height: 14),
         inp('وصف المشتريات (مثال: عبوات بلاستيك)', title, required: true),
-        inp('المبلغ المسلَّم للكابتن (YER)', given, type: numType, onChanged: (_) => setState(() {})),
+        inp('المبلغ المسلَّم للكابتن (${Cur.code})', given, type: numType, onChanged: (_) => setState(() {})),
         inp('التكلفة الفعلية (اتركها فارغة إن لم يُكمل الشراء)', actual, type: numType, onChanged: (_) => setState(() {})),
         inp('ملاحظات / رقم الفاتورة', note, lines: 2),
         Container(
@@ -5691,6 +5845,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   const SizedBox(height: 4),
                   Text('الدخول: ${cloud.email ?? ''}', style: const TextStyle(color: C.muted, fontSize: 12)),
                   Text('الباقة: ${cloud.plan['name'] ?? '—'}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                  if (cloud.maxOrders > 0) Text('الطلبات هذا الشهر: ${s.ordersThisMonth()} / ${cloud.maxOrders}', style: const TextStyle(fontSize: 12.5, color: C.muted)),
                   if (cloud.expiresAt != null)
                     Text('ينتهي الاشتراك: ${dayKey(cloud.expiresAt!)}${left == null ? '' : left >= 0 ? ' (بعد $left يوم)' : ' (منتهٍ)'}',
                         style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: (left ?? 99) <= 7 ? C.orange : C.g2)),

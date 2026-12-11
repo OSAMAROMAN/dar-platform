@@ -332,7 +332,7 @@ class _ClosePageState extends State<ClosePage> {
             LuxCard(
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 const PageHead('الجرد الفعلي'),
-                TextField(controller: counted, keyboardType: numType, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'النقد الفعلي بالصندوق (YER)')),
+                TextField(controller: counted, keyboardType: numType, onChanged: (_) => setState(() {}), decoration: InputDecoration(labelText: 'النقد الفعلي بالصندوق (${Cur.code})')),
                 const SizedBox(height: 10),
                 Container(
                   padding: const EdgeInsets.all(12),

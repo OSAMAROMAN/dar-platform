@@ -205,19 +205,21 @@ class TenantGate extends StatefulWidget {
 }
 
 class _TenantGateState extends State<TenantGate> {
-  Timer? timer;
-  bool tried = false, loading = false;
+  Timer? timer, clockTimer;
+  bool tried = false, loading = false, updHidden = false;
 
   @override
   void initState() {
     super.initState();
     _check();
     timer = Timer.periodic(const Duration(minutes: 20), (_) => _check());
+    clockTimer = Timer.periodic(const Duration(minutes: 1), (_) => cloud.tickClock());
   }
 
   @override
   void dispose() {
     timer?.cancel();
+    clockTimer?.cancel();
     super.dispose();
   }
 
@@ -226,12 +228,96 @@ class _TenantGateState extends State<TenantGate> {
     setState(() => loading = true);
     await cloud.loadTenant();
     if (!mounted) return;
-    context.read<AppStore>().applyTenant(cloud.tenant);
+    final st = context.read<AppStore>();
+    st.applyTenant(cloud.tenant);
+    await cloud.checkUpdate();
+    if (!mounted) return;
     setState(() {
       loading = false;
       tried = true;
     });
+    if (cloud.isOwner) {
+      st.syncTenantLogo();
+      _reminder();
+    }
+    if (cloud.isOwner || cloud.isCaptain) _announce();
   }
+
+  void _reminder() {
+    final left = cloud.daysLeft;
+    if (left == null || left > 3) return;
+    final day = dayKey(DateTime.fromMillisecondsSinceEpoch(cloud.trustedNowMs));
+    if (cloud.remDay == day) return;
+    cloud.remDay = day;
+    cloud.tickClock();
+    if (!mounted) return;
+    final phone = '${cloud.support['phone'] ?? ''}';
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: Text(left <= 0 ? 'انتهى اشتراكك' : 'اشتراكك على وشك الانتهاء'),
+        content: Text(left <= 0
+            ? 'انتهت مدة اشتراكك وتبدأ مهلة السماح. جدّد الآن حتى لا تتوقف الخدمة${phone.isEmpty ? '.' : ' — تواصل: $phone'}'
+            : 'ينتهي اشتراكك بعد $left يوم. جدّد حتى لا تتوقف الخدمة${phone.isEmpty ? '.' : ' — تواصل: $phone'}'),
+        actions: [
+          if (phone.isNotEmpty) TextButton(onPressed: () => callPhone(ctx, phone), child: const Text('اتصال')),
+          FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسناً')),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _announce() async {
+    final l = await cloud.fetchAnnouncements();
+    final mine = l.where((a) => '${a['target'] ?? 'all'}' == 'all' || '${a['target']}' == cloud.tid).toList();
+    if (mine.isEmpty) return;
+    final last = mine.last;
+    final id = '${last['_id']}';
+    if (id.compareTo(cloud.annSeen) <= 0) return;
+    cloud.annSeen = id;
+    cloud.tickClock();
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: Row(children: [
+          Icon(Icons.campaign_rounded, color: C.accent),
+          const SizedBox(width: 8),
+          Expanded(child: Text('${last['title'] ?? 'رسالة من $kBrandName'}')),
+        ]),
+        content: SingleChildScrollView(child: Text('${last['body'] ?? ''}', style: const TextStyle(height: 1.7))),
+        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسناً'))],
+      ),
+    );
+  }
+
+  Future<void> _openApk() async {
+    final url = '${cloud.tenant?['apkUrl'] ?? ''}';
+    if (url.isEmpty) return toast(context, 'تواصل مع مزوّد الخدمة للحصول على رابط التحديث');
+    try {
+      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (_) {
+      if (mounted) toast(context, 'تعذّر فتح الرابط');
+    }
+  }
+
+  Widget _banner(String text, Color col, bool top, {String? action, VoidCallback? onAction, VoidCallback? onClose}) => Material(
+        color: col,
+        child: SafeArea(
+          top: top,
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Row(children: [
+              Expanded(child: Text(text, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12))),
+              if (action != null) TextButton(onPressed: onAction, style: TextButton.styleFrom(foregroundColor: Colors.white), child: Text(action, style: const TextStyle(fontWeight: FontWeight.w900))),
+              if (onClose != null) IconButton(visualDensity: VisualDensity.compact, onPressed: onClose, icon: const Icon(Icons.close_rounded, color: Colors.white, size: 18)),
+            ]),
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -245,27 +331,45 @@ class _TenantGateState extends State<TenantGate> {
         if (st == 'unverified' || st == 'locked' || st == 'suspended' || st == 'offline') {
           return LockedScreen(state: st, busy: loading, onRetry: _check);
         }
-        final left = cloud.isOwner ? cloud.daysLeft : null;
-        String? banner;
-        var urgent = false;
-        if (st == 'grace' && cloud.isOwner) {
-          banner = 'انتهى اشتراكك. ستتوقف الخدمة قريباً، جدّد الآن للاستمرار.';
-          urgent = true;
-        } else if (left != null && left <= 7) {
-          banner = 'ينتهي اشتراكك بعد ${left <= 0 ? 'أقل من يوم' : '$left يوم'}. تواصل مع ${cloud.support['phone'] ?? 'مزوّد الخدمة'} للتجديد.';
-        }
-        if (banner == null) return widget.child;
-        return Column(children: [
-          Material(
-            color: urgent ? C.red : C.orange,
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                child: Text(banner, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
+        final meta = cloud.updateInfo ?? {};
+        final latest = (meta['latestBuild'] as num?)?.toInt() ?? 0;
+        final minB = (meta['minBuild'] as num?)?.toInt() ?? 0;
+        if (kBuild > 0 && minB > kBuild) {
+          return Scaffold(
+            body: Container(
+              decoration: BoxDecoration(gradient: C.brandGradient),
+              child: Center(
+                child: Container(
+                  margin: const EdgeInsets.all(24),
+                  padding: const EdgeInsets.all(26),
+                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(28)),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(Icons.system_update_rounded, size: 60, color: C.orange),
+                    const SizedBox(height: 10),
+                    const Text('يلزم تحديث التطبيق', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
+                    const SizedBox(height: 8),
+                    Text('${meta['notes'] ?? 'صدر إصدار جديد ولا يعمل هذا الإصدار بعد الآن.'}', textAlign: TextAlign.center, style: const TextStyle(color: C.muted, height: 1.7)),
+                    const SizedBox(height: 16),
+                    LuxButton('تنزيل التحديث', Icons.download_rounded, _openApk),
+                  ]),
+                ),
               ),
             ),
-          ),
+          );
+        }
+        final banners = <Widget>[];
+        final left = cloud.isOwner ? cloud.daysLeft : null;
+        if (st == 'grace' && cloud.isOwner) {
+          banners.add(_banner('انتهى اشتراكك. ستتوقف الخدمة قريباً، جدّد الآن للاستمرار.', C.red, banners.isEmpty));
+        } else if (left != null && left <= 7) {
+          banners.add(_banner('ينتهي اشتراكك بعد ${left <= 0 ? 'أقل من يوم' : '$left يوم'}. تواصل مع ${cloud.support['phone'] ?? 'مزوّد الخدمة'} للتجديد.', C.orange, banners.isEmpty));
+        }
+        if (kBuild > 0 && latest > kBuild && !updHidden) {
+          banners.add(_banner('يتوفر تحديث جديد للتطبيق', C.blue, banners.isEmpty, action: 'تنزيل', onAction: _openApk, onClose: () => setState(() => updHidden = true)));
+        }
+        if (banners.isEmpty) return widget.child;
+        return Column(children: [
+          ...banners,
           Expanded(child: MediaQuery.removePadding(context: context, removeTop: true, child: widget.child)),
         ]);
       },

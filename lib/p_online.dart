@@ -121,8 +121,8 @@ class _OnlineSettingsPageState extends State<OnlineSettingsPage> {
             const PageHead('إعدادات الطلب'),
             LuxCard(
               child: Column(children: [
-                inp('رسوم التوصيل الافتراضية (YER)', fee, type: numType),
-                inp('الحد الأدنى للطلب (YER) — 0 لعدم التحديد', minO, type: numType),
+                inp('رسوم التوصيل الافتراضية (${Cur.code})', fee, type: numType),
+                inp('الحد الأدنى للطلب (${Cur.code}) — 0 لعدم التحديد', minO, type: numType),
                 inp('رسالة تظهر للعملاء (اختياري)', note, lines: 2),
                 LuxButton('حفظ ونشر', Icons.cloud_upload_rounded, () async {
                   await st.updateOnline(fee: num2(fee.text), minOrder: num2(minO.text), note: note.text);
@@ -425,7 +425,7 @@ class _AcceptSheetState extends State<_AcceptSheet> {
         onChanged: (v) => setState(() => captainId = v),
       ),
       const SizedBox(height: 12),
-      TextField(controller: fee, keyboardType: numType, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'رسوم التوصيل (YER)')),
+      TextField(controller: fee, keyboardType: numType, onChanged: (_) => setState(() {}), decoration: InputDecoration(labelText: 'رسوم التوصيل (${Cur.code})')),
       if (prepaid) ...[
         const SizedBox(height: 8),
         Text('العميل اختار: ${pm['title']}${'${pm['ref'] ?? ''}'.isEmpty ? '' : ' • المرجع ${pm['ref']}'}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
