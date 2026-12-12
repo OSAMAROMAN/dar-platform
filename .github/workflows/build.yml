@@ -26,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -48,8 +48,10 @@ jobs:
           BRAND_NAME: ${{ inputs.brand_name || 'DAR' }}
         run: |
           python3 - <<'PY'
-          p = 'android/app/src/main/AndroidManifest.xml'
           import os
+          from xml.sax.saxutils import escape
+
+          p = 'android/app/src/main/AndroidManifest.xml'
           s = open(p, encoding='utf-8').read()
           add = '''<uses-permission android:name="android.permission.INTERNET"/>
               <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
@@ -60,7 +62,9 @@ jobs:
               </queries>
               <application'''
           s = s.replace('<application', add, 1)
-          s = s.replace('android:label="dar_app"', 'android:label="' + os.environ.get('BRAND_NAME', 'DAR').replace('"', '') + '"')
+          raw_brand = os.environ.get('BRAND_NAME', 'DAR').strip() or 'DAR'
+          safe_brand = escape(raw_brand, {'"': '&quot;', "'": '&apos;'})
+          s = s.replace('android:label="dar_app"', 'android:label="' + safe_brand + '"')
           open(p, 'w', encoding='utf-8').write(s)
           PY
 
@@ -127,42 +131,66 @@ jobs:
         run: |
           python3 -m pip install pillow
           python3 - <<'PY'
-          import os, sys, math, io, base64, json, re, urllib.request, colorsys
-          from PIL import Image, ImageDraw
+          import os, io, base64, json, re, urllib.request, colorsys, math, glob
+          from PIL import Image, ImageDraw, ImageChops, ImageOps
+
           def hx(h):
               h = h.strip().lstrip('#')
               return tuple(int(h[i:i+2], 16) for i in (0, 2, 4))
-          P = hx(os.environ.get('PRIMARY', '1B4D3E')); G = hx(os.environ.get('SECONDARY', 'D4AF37'))
+
+          P = hx(os.environ.get('PRIMARY', '1B4D3E'))
+          G = hx(os.environ.get('SECONDARY', 'D4AF37'))
+
           def adj(c, f):
               h, l, s = colorsys.rgb_to_hls(*[v / 255 for v in c])
               r, g, b = colorsys.hls_to_rgb(h, min(1, max(0, l * f)), s)
               return (int(r * 255), int(g * 255), int(b * 255))
-          C1 = adj(P, .45); C2 = adj(P, 1.15)
+
+          def trim_outer_margins(im):
+              im = im.convert('RGBA')
+              # إزالة الشفافية الخارجية إن وُجدت
+              alpha_bbox = im.split()[3].getbbox()
+              if alpha_bbox:
+                  im = im.crop(alpha_bbox)
+              # إزالة الهوامش البيضاء أو شبه البيضاء حول الشعار
+              rgb = im.convert('RGB')
+              white_bg = Image.new('RGB', rgb.size, (255, 255, 255))
+              diff = ImageChops.difference(rgb, white_bg)
+              mask = diff.point(lambda x: 255 if x > 20 else 0).convert('L')
+              bbox = mask.getbbox()
+              if bbox and (bbox[2] - bbox[0]) > 40 and (bbox[3] - bbox[1]) > 40:
+                  im = im.crop(bbox)
+              return im
+
+          C1 = adj(P, .45)
+          C2 = adj(P, 1.15)
           S = 1024
-          img = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+
+          # أيقونة الأدمن الافتراضية الكاملة للمربع
+          img = Image.new('RGBA', (S, S), (255, 255, 255, 255))
           bg = Image.new('RGBA', (S, S))
           px = bg.load()
           for y in range(S):
               for x in range(S):
                   t = (x * 0.4 + y * 0.6) / S
-                  r = int(C1[0] + (C2[0] - C1[0]) * t); g = int(C1[1] + (C2[1] - C1[1]) * t); b = int(C1[2] + (C2[2] - C1[2]) * t)
+                  r = int(C1[0] + (C2[0] - C1[0]) * t)
+                  g = int(C1[1] + (C2[1] - C1[1]) * t)
+                  b = int(C1[2] + (C2[2] - C1[2]) * t)
                   px[x, y] = (r, g, b, 255)
-          mask = Image.new('L', (S, S), 0)
-          ImageDraw.Draw(mask).rounded_rectangle((0, 0, S - 1, S - 1), radius=230, fill=255)
-          img.paste(bg, (0, 0), mask)
+          img.paste(bg, (0, 0))
           d = ImageDraw.Draw(img)
-          d.ellipse((190, 190, 834, 834), outline=G + (255,), width=26)
+          d.ellipse((140, 140, 884, 884), outline=G + (255,), width=28)
           cx, cy = 512, 512
-          left = [(cx - 215 * math.sin(math.pi * (i / 40)), cy + 250 - 500 * (i / 40)) for i in range(41)]
-          right = [(cx + 215 * math.sin(math.pi * (i / 40)), cy + 250 - 500 * (i / 40)) for i in range(40, -1, -1)]
+          left = [(cx - 240 * math.sin(math.pi * (i / 40)), cy + 280 - 560 * (i / 40)) for i in range(41)]
+          right = [(cx + 240 * math.sin(math.pi * (i / 40)), cy + 280 - 560 * (i / 40)) for i in range(40, -1, -1)]
           d.polygon(left + right, fill=(255, 255, 255, 255))
-          d.line((cx, cy + 250, cx, cy - 250), fill=C2 + (255,), width=14)
+          d.line((cx, cy + 280, cx, cy - 280), fill=C2 + (255,), width=14)
           for k in range(1, 5):
-              y = cy + 250 - k * 100
-              d.line((cx, y, cx - 90, y - 60), fill=C2 + (255,), width=9)
-              d.line((cx, y, cx + 90, y - 60), fill=C2 + (255,), width=9)
-          out = 'android/app/src/main/res'
-          logo = None
+              y = cy + 280 - k * 112
+              d.line((cx, y, cx - 100, y - 65), fill=C2 + (255,), width=9)
+              d.line((cx, y, cx + 100, y - 65), fill=C2 + (255,), width=9)
+
+          # جلب شعار العميل وجعله يملأ مربع الأيقونة بالكامل
           if os.environ.get('ADMIN', 'false') != 'true':
               try:
                   cfg = open('lib/cloud_config.dart', encoding='utf-8').read()
@@ -170,21 +198,29 @@ jobs:
                   app = re.sub(r'[^a-z0-9]', '', os.environ.get('APP_ID', '').lower())
                   data = json.loads(urllib.request.urlopen(db + '/tenantAssets/' + app + '/logo.json', timeout=20).read().decode())
                   if isinstance(data, str) and ',' in data:
-                      logo = Image.open(io.BytesIO(base64.b64decode(data.split(',', 1)[1]))).convert('RGBA')
-                      print('client logo applied')
+                      raw_logo = Image.open(io.BytesIO(base64.b64decode(data.split(',', 1)[1]))).convert('RGBA')
+                      trimmed = trim_outer_margins(raw_logo)
+                      # وضع الشعار فوق خلفية بيضاء كاملة ثم ملء مربع 1024x1024 بالكامل
+                      full_canvas = Image.new('RGBA', trimmed.size, (255, 255, 255, 255))
+                      full_canvas.paste(trimmed, (0, 0), trimmed)
+                      img = ImageOps.fit(full_canvas, (S, S), Image.Resampling.LANCZOS).convert('RGBA')
+                      print('full-square client logo applied')
               except Exception as e:
                   print('no client logo:', e)
-          if logo is not None:
-              d.ellipse((200, 200, 824, 824), fill=(255, 255, 255, 255))
-              logo.thumbnail((540, 540))
-              img.paste(logo, ((S - logo.width) // 2, (S - logo.height) // 2), logo)
+
+          out = 'android/app/src/main/res'
+          # إزالة أي ملفات adaptive أو round قديمة قد تسبب قصاً أو دوائر غير مرغوبة
+          for xml_path in glob.glob(os.path.join(out, 'mipmap-*', 'ic_launcher.xml')):
+              os.remove(xml_path)
+
           sizes = {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}
-          if out:
-              for k, v in sizes.items():
-                  dd = os.path.join(out, 'mipmap-' + k)
-                  os.makedirs(dd, exist_ok=True)
-                  img.resize((v, v), Image.LANCZOS).save(os.path.join(dd, 'ic_launcher.png'))
-          print('icons written')
+          for k, v in sizes.items():
+              dd = os.path.join(out, 'mipmap-' + k)
+              os.makedirs(dd, exist_ok=True)
+              resized = img.resize((v, v), Image.Resampling.LANCZOS).convert('RGB')
+              resized.save(os.path.join(dd, 'ic_launcher.png'), format='PNG')
+              resized.save(os.path.join(dd, 'ic_launcher_round.png'), format='PNG')
+          print('full-square icons written')
           PY
 
       - name: Force compileSdk 36 and disable lint for all modules
