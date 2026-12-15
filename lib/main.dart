@@ -3545,7 +3545,7 @@ String invoiceText(AppStore s, Order o) {
       : o.customerDue <= 0
           ? 'المطلوب عند الاستلام: لا يوجد — طلبك مدفوع بالكامل ✅\n'
           : 'المطلوب عند الاستلام (شامل التوصيل): ${money(o.customerDue)}\n';
-  return 'مرحباً ${c?.name ?? ''} 🌿\n'
+  return 'مرحباً ${c?.name ?? ''} \n'
       'فاتورة طلبك من ${s.settings.storeName} رقم #${o.id}\n'
       '──────────────\n'
       '${_itemsText(o)}\n'
@@ -5042,7 +5042,7 @@ class _CustomersPageState extends State<CustomersPage> {
               label: const Text('الموقع', style: TextStyle(color: C.blue)),
             ),
           TextButton.icon(
-            onPressed: () => sendWa(context, c.phone, 'مرحباً ${c.name} 🌿 من ${s.settings.storeName}'),
+            onPressed: () => sendWa(context, c.phone, 'مرحباً ${c.name}  من ${s.settings.storeName}'),
             icon: const Icon(Icons.chat_rounded, size: 18, color: C.wa),
             label: const Text('واتساب', style: TextStyle(color: C.wa)),
           ),
@@ -5163,7 +5163,7 @@ class _CustomerFormState extends State<_CustomerForm> {
             ),
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
-              onPressed: () => sendWa(context, phone.text, 'مرحباً ${name.text.trim()} 🌿\nلتسهيل وصول الكابتن إليك، أرسل لنا موقعك من واتساب: اضغط 📎 ثم "الموقع" ثم "إرسال موقعك الحالي". شكراً لك.'),
+              onPressed: () => sendWa(context, phone.text, 'مرحباً ${name.text.trim()} \nلتسهيل وصول الكابتن إليك، أرسل لنا موقعك من واتساب: اضغط 📎 ثم "الموقع" ثم "إرسال موقعك الحالي". شكراً لك.'),
               icon: const Icon(Icons.chat_rounded, size: 18, color: C.wa),
               label: const Text('اطلب الموقع من العميل', style: TextStyle(fontSize: 12)),
             ),
@@ -6646,7 +6646,7 @@ class _CaptainHomeState extends State<CaptainHome> {
           if (phone.isNotEmpty) TextButton.icon(onPressed: () => callPhone(context, phone), icon: const Icon(Icons.call_rounded, size: 18, color: C.blue), label: const Text('اتصال', style: TextStyle(color: C.blue))),
           TextButton.icon(onPressed: () => openNavigation(context, lat: lat, lng: lng, address: addr), icon: Icon(hasLoc ? Icons.navigation_rounded : Icons.map_rounded, size: 18, color: C.purple), label: Text(hasLoc ? 'ملاحة للموقع' : 'الخريطة', style: const TextStyle(color: C.purple))),
           if (st == 'new' || st == 'prep' || st == 'delivery') TextButton.icon(onPressed: () => _saveLoc(o), icon: const Icon(Icons.pin_drop_rounded, size: 18, color: C.orange), label: const Text('حفظ موقع العميل', style: TextStyle(color: C.orange))),
-          if (phone.isNotEmpty) TextButton.icon(onPressed: () => sendWa(context, phone, 'مرحباً ${o['customerName'] ?? ''} 🌿 أنا الكابتن ${cloud.name ?? ''} من ${o['store'] ?? 'المتجر'}، في الطريق إليك بطلبك #$id.'), icon: const Icon(Icons.chat_rounded, size: 18, color: C.wa), label: const Text('واتساب', style: TextStyle(color: C.wa))),
+          if (phone.isNotEmpty) TextButton.icon(onPressed: () => sendWa(context, phone, 'مرحباً ${o['customerName'] ?? ''}  أنا الكابتن ${cloud.name ?? ''} من ${o['store'] ?? 'المتجر'}، في الطريق إليك بطلبك #$id.'), icon: const Icon(Icons.chat_rounded, size: 18, color: C.wa), label: const Text('واتساب', style: TextStyle(color: C.wa))),
         ]),
         if (st == 'new' || st == 'prep') ...[
           const SizedBox(height: 6),
