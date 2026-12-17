@@ -18,7 +18,7 @@ class _PlatformLoginState extends State<PlatformLogin> {
   final re = TextEditingController();
   final rpw = TextEditingController();
   final rpw2 = TextEditingController();
-  bool hide = true, busy = false, register = false;
+  bool hide = true, busy = false, register = false, agree = false;
   int taps = 0, fails = 0;
   DateTime? lockUntil;
 
@@ -42,6 +42,7 @@ class _PlatformLoginState extends State<PlatformLogin> {
   }
 
   Future<void> _register() async {
+    if (!agree) return toast(context, 'وافق على الشروط وسياسة الخصوصية أولاً');
     if (rpw.text != rpw2.text) return toast(context, 'كلمتا المرور غير متطابقتين');
     setState(() => busy = true);
     final e = await cloud.registerCustomer(rn.text, rp.text, rpw.text, re.text);
@@ -180,7 +181,20 @@ class _PlatformLoginState extends State<PlatformLogin> {
                     _pwField(rpw, 'كلمة المرور (6 أحرف فأكثر)'),
                     const SizedBox(height: 10),
                     _pwField(rpw2, 'تأكيد كلمة المرور', submit: (_) => _register()),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 8),
+                    Row(children: [
+                      Checkbox(value: agree, activeColor: C.accent, onChanged: (v) => setState(() => agree = v ?? false)),
+                      Expanded(
+                        child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+                          const Text('أوافق على ', style: TextStyle(fontSize: 12.5)),
+                          GestureDetector(
+                            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LegalPage())),
+                            child: Text('الشروط وسياسة الخصوصية', style: TextStyle(fontSize: 12.5, color: C.accent, fontWeight: FontWeight.w900, decoration: TextDecoration.underline)),
+                          ),
+                        ]),
+                      ),
+                    ]),
+                    const SizedBox(height: 8),
                     LuxButton(busy ? 'جاري الإنشاء...' : 'إنشاء حساب', Icons.person_add_alt_1, busy ? null : _register),
                     const SizedBox(height: 6),
                     const Text('بعد إنشاء الحساب تطلب مباشرة من قائمة المتجر.', textAlign: TextAlign.center, style: TextStyle(color: C.muted, fontSize: 11.5)),

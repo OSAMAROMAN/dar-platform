@@ -310,6 +310,8 @@ class _AdminHomeState extends State<AdminHome> {
     return ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 100), children: [
       const PageHead('بيانات الدعم'),
       _InfoCard(info: info, onSaved: _load),
+      const PageHead('الشروط وسياسة الخصوصية'),
+      const _LegalCard(),
       const PageHead('رسالة لعملائك'),
       _AnnounceCard(tenants: tenants),
       const PageHead('إصدار التطبيق والتحديث'),

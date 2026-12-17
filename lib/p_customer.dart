@@ -9,6 +9,7 @@ class ShopStore extends ChangeNotifier {
   bool loading = false;
   String? error;
   final Map<int, double> cart = {};
+  final Map<int, String> notes = {};
   final Map<String, Uint8List?> imgs = {};
   final Set<String> _imgBusy = {};
   List<Map<String, dynamic>> orders = [];
@@ -55,12 +56,39 @@ class ShopStore extends ChangeNotifier {
       cart[id] = nx;
     } else {
       cart.remove(id);
+      notes.remove(id);
     }
     notifyListeners();
   }
 
+  void setNote(int id, String t) {
+    if (t.trim().isEmpty) {
+      notes.remove(id);
+    } else {
+      notes[id] = t.trim();
+    }
+    notifyListeners();
+  }
+
+  /// يعيد أصناف طلب سابق إلى السلة (المتوفر منها فقط) ويعيد عددها
+  int reorder(List<Map<String, dynamic>> lines) {
+    cart.clear();
+    notes.clear();
+    var n = 0;
+    for (final l in lines) {
+      final id = _d(l['pid']).toInt();
+      final it = itemById(id);
+      if (it == null || it['av'] == false) continue;
+      cart[id] = _d(l['qty']);
+      n++;
+    }
+    notifyListeners();
+    return n;
+  }
+
   void clearCart() {
     cart.clear();
+    notes.clear();
     notifyListeners();
   }
 
@@ -84,6 +112,17 @@ class ShopStore extends ChangeNotifier {
         if (j is List) _local = [for (final e in j) if (e is Map) Map<String, dynamic>.from(e)];
       }
     } catch (_) {}
+  }
+
+  Future<void> wipeLocal() async {
+    try {
+      final f = await _file();
+      if (f != null && await f.exists()) await f.delete();
+    } catch (_) {}
+    _local = [];
+    orders = [];
+    cart.clear();
+    profile = {};
   }
 
   Future<void> _saveLocal() async {
@@ -144,6 +183,7 @@ class ShopStore extends ChangeNotifier {
     required Map<String, dynamic> pay,
     required String ref,
     required String receipt,
+    String coupon = '',
     LatLng? loc,
   }) async {
     if (!isOpen) return 'المتجر لا يستقبل الطلبات حالياً';
@@ -165,7 +205,7 @@ class ShopStore extends ChangeNotifier {
         if (loc != null) 'lng': loc.lng,
       },
       'items': [
-        for (final l in ls) {'pid': _d(l.$1['id']).toInt(), 'qty': l.$2, 'name': '${l.$1['name']}', 'price': _d(l.$1['price']), 'unit': '${l.$1['unit'] ?? 'piece'}'}
+        for (final l in ls) {'pid': _d(l.$1['id']).toInt(), 'qty': l.$2, 'name': '${l.$1['name']}', 'price': _d(l.$1['price']), 'unit': '${l.$1['unit'] ?? 'piece'}', if ((notes[_d(l.$1['id']).toInt()] ?? '').isNotEmpty) 'note': notes[_d(l.$1['id']).toInt()]}
       ],
       'payment': {
         'id': '${pay['id']}',
@@ -176,17 +216,20 @@ class ShopStore extends ChangeNotifier {
       },
       'est': sub + fee,
       'delivery': fee,
+      if (coupon.trim().isNotEmpty) 'coupon': coupon.trim().toUpperCase(),
     };
     final ok = await cloud.submitCustomerOrder(key, body);
-    if (!ok) return 'تعذّر إرسال الطلب. تحقق من الاتصال أو أن المتجر يستقبل الطلبات';
+    if (!ok) return 'تعذّر إرسال الطلب. تحقق من الاتصال، أو قد يكون المتجر لا يستقبل الطلبات أو حسابك مقيّداً';
     _local.insert(0, {
       'key': key,
+      'lines': [for (final l in ls) {'pid': _d(l.$1['id']).toInt(), 'qty': l.$2}],
       'created': body['createdAt'],
       'total': sub + fee,
-      'items': ls.map((l) => '${l.$1['name']} × ${qtyLabelOf(l.$1, l.$2)}').join('، '),
+      'items': ls.map((l) => '${l.$1['name']}${(notes[_d(l.$1['id']).toInt()] ?? '').isEmpty ? '' : ' (${notes[_d(l.$1['id']).toInt()]})'} × ${qtyLabelOf(l.$1, l.$2)}').join('، '),
     });
     await _saveLocal();
     cart.clear();
+    notes.clear();
     notifyListeners();
     refreshOrders();
     return null;
@@ -299,7 +342,7 @@ class _CustomerHomeState extends State<CustomerHome> {
                   icon: const Icon(Icons.refresh_rounded)),
             ],
           ),
-          body: switch (tab) { 0 => const _MenuTab(), 1 => _CartTab(onSent: () => setState(() => tab = 2)), 2 => const _OrdersTab(), _ => const _ProfileTab() },
+          body: switch (tab) { 0 => const _MenuTab(), 1 => _CartTab(onSent: () => setState(() => tab = 2)), 2 => _OrdersTab(onReorder: () => setState(() => tab = 1)), _ => const _ProfileTab() },
           bottomNavigationBar: NavigationBar(
             selectedIndex: tab,
             onDestinationSelected: (i) {
@@ -337,6 +380,7 @@ class _MenuTab extends StatefulWidget {
 
 class _MenuTabState extends State<_MenuTab> {
   String group = '';
+  String q = '';
 
   ({String g, String t}) _split(String n) {
     final i = n.indexOf(' - ');
@@ -356,7 +400,7 @@ class _MenuTabState extends State<_MenuTab> {
       );
     }
     final groups = <String, List<(Map<String, dynamic>, String)>>{};
-    for (final it in shop.items) {
+    for (final it in shop.items.where((i) => q.trim().isEmpty || '${i['name']}'.toLowerCase().contains(q.trim().toLowerCase()))) {
       final s = _split('${it['name']}');
       groups.putIfAbsent(s.g, () => []).add((it, s.t));
     }
@@ -386,6 +430,11 @@ class _MenuTabState extends State<_MenuTab> {
             child: Text('${m['note']}', style: const TextStyle(fontSize: 12.5, height: 1.6)),
           ),
         ],
+        const SizedBox(height: 10),
+        TextField(
+          onChanged: (v) => setState(() => q = v),
+          decoration: const InputDecoration(hintText: 'ابحث في القائمة...', prefixIcon: Icon(Icons.search)),
+        ),
         if (names.length > 1) ...[
           const SizedBox(height: 12),
           SizedBox(
@@ -506,6 +555,7 @@ class _CartTabState extends State<_CartTab> {
   final address = TextEditingController();
   final notes = TextEditingController();
   final ref = TextEditingController();
+  final coupon = TextEditingController();
   LatLng? loc;
   String payId = '';
   String receipt = '';
@@ -540,8 +590,30 @@ class _CartTabState extends State<_CartTab> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('${l.$1['name']}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
+                if ((shop.notes[_d(l.$1['id']).toInt()] ?? '').isNotEmpty) Text('ملاحظة: ${shop.notes[_d(l.$1['id']).toInt()]}', style: const TextStyle(color: C.orange, fontSize: 11, fontWeight: FontWeight.w700)),
                 Text(money(shop.lineTotal(l.$1, l.$2)), style: const TextStyle(color: C.g2, fontWeight: FontWeight.w900)),
               ]),
+            ),
+            IconButton(
+              tooltip: 'ملاحظة على الصنف',
+              onPressed: () async {
+                final id = _d(l.$1['id']).toInt();
+                final tc = TextEditingController(text: shop.notes[id] ?? '');
+                final ok = await showDialog<bool>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+                    title: Text('${l.$1['name']}', style: const TextStyle(fontSize: 15)),
+                    content: TextField(controller: tc, maxLength: 80, decoration: const InputDecoration(labelText: 'ملاحظتك (مثال: بدون بصل)')),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+                      FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حفظ')),
+                    ],
+                  ),
+                );
+                if (ok == true) shop.setNote(id, tc.text);
+              },
+              icon: Icon(Icons.edit_note_rounded, color: (shop.notes[_d(l.$1['id']).toInt()] ?? '').isEmpty ? C.muted : C.orange),
             ),
             IconButton(onPressed: () => shop.change(l.$1, -1), icon: const Icon(Icons.remove_circle_outline)),
             SizedBox(width: 44, child: Text(shop.qtyLabelOf(l.$1, l.$2), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w900))),
@@ -582,6 +654,7 @@ class _CartTabState extends State<_CartTab> {
           ]),
           const SizedBox(height: 12),
           inp('ملاحظات (اختياري)', notes, lines: 2),
+          inp('كود خصم (اختياري)', coupon, hint: 'يُحتسب الخصم عند قبول المتجر لطلبك'),
         ]),
       ),
       const PageHead('طريقة الدفع'),
@@ -654,12 +727,14 @@ class _CartTabState extends State<_CartTab> {
                 pay: pay,
                 ref: ref.text.trim(),
                 receipt: receipt,
+                coupon: coupon.text,
                 loc: loc,
               );
               if (!mounted) return;
               setState(() => busy = false);
               if (e != null) return toast(context, e);
               notes.clear();
+              coupon.clear();
               ref.clear();
               receipt = '';
               toast(context, 'تم إرسال طلبك، بانتظار قبول المتجر ✓');
@@ -672,7 +747,8 @@ class _CartTabState extends State<_CartTab> {
 // ---------------- تبويب الطلبات ----------------
 
 class _OrdersTab extends StatelessWidget {
-  const _OrdersTab();
+  final VoidCallback onReorder;
+  const _OrdersTab({required this.onReorder});
 
   @override
   Widget build(BuildContext context) {
@@ -736,6 +812,19 @@ class _OrdersTab extends StatelessWidget {
           ),
         const Divider(height: 16),
         Row(children: [const Text('الإجمالي'), const Spacer(), Text(money(_d(o['total'])), style: TextStyle(fontWeight: FontWeight.w900, color: C.g))]),
+        if (asMapList(o['lines']).isNotEmpty)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: () {
+                final n = shop.reorder(asMapList(o['lines']));
+                toast(context, n == 0 ? 'أصناف هذا الطلب غير متوفرة حالياً' : 'تمت إضافة $n صنف إلى السلة');
+                if (n > 0) onReorder();
+              },
+              icon: const Icon(Icons.replay_rounded, size: 18),
+              label: const Text('أعد هذا الطلب'),
+            ),
+          ),
       ]),
     );
   }
@@ -807,6 +896,18 @@ class _ProfileTabState extends State<_ProfileTab> {
         ),
       ],
       const SizedBox(height: 10),
+      OutlinedButton.icon(
+        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LegalPage())),
+        icon: const Icon(Icons.policy_rounded),
+        label: const Text('الشروط وسياسة الخصوصية'),
+      ),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: () => confirmDeleteAccount(context),
+        icon: const Icon(Icons.delete_forever_rounded, color: C.red),
+        label: const Text('حذف حسابي', style: TextStyle(color: C.red)),
+      ),
+      const SizedBox(height: 8),
       OutlinedButton.icon(
         onPressed: () async {
           if (await confirmDialog(context, 'تسجيل الخروج من حسابك؟', yes: 'خروج')) {

@@ -443,6 +443,25 @@ class CustomerPage extends StatelessWidget {
                   icon: const Icon(Icons.payments_rounded),
                   label: const Text('تسجيل دفعة من العميل'),
                 ),
+                if ((c.uid ?? '').isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white54)),
+                    onPressed: () async {
+                      final to = !c.blocked;
+                      if (!await confirmDialog(context, to ? 'حظر هذا العميل من الطلب الإلكتروني؟ لن يستطيع إرسال طلبات جديدة.' : 'إلغاء حظر هذا العميل؟', yes: to ? 'حظر' : 'إلغاء الحظر')) return;
+                      final ok = await cloud.setBlocked(c.uid!, to);
+                      if (!context.mounted) return;
+                      if (ok) {
+                        c.blocked = to;
+                        s.saveCustomer(c);
+                      }
+                      toast(context, ok ? (to ? 'تم حظر العميل' : 'تم إلغاء الحظر') : 'تعذّر تنفيذ العملية');
+                    },
+                    icon: Icon(c.blocked ? Icons.lock_open_rounded : Icons.block_rounded, size: 18),
+                    label: Text(c.blocked ? 'إلغاء حظر الطلب الإلكتروني' : 'حظر من الطلب الإلكتروني'),
+                  ),
+                ],
               ]),
             ),
             const SizedBox(height: 16),

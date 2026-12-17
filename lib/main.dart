@@ -32,6 +32,7 @@ part 'p_online.dart';
 part 'p_platform.dart';
 part 'p_admin.dart';
 part 'p_customer.dart';
+part 'p_legal.dart';
 
 /// رقم البناء (يُحقن من GitHub Actions)
 const int kBuild = int.fromEnvironment('BUILD', defaultValue: 0);
@@ -422,6 +423,7 @@ class AppSettings {
   String menuKey, onlineNote, logoAt;
   double onlineFee, minOrder;
   List<Map<String, dynamic>> payMethods;
+  List<Map<String, dynamic>> coupons;
   AppSettings({
     this.username = 'admin',
     this.passHash = '',
@@ -444,7 +446,9 @@ class AppSettings {
     this.onlineFee = 500,
     this.minOrder = 0,
     List<Map<String, dynamic>>? payMethods,
-  }) : payMethods = payMethods ??
+    List<Map<String, dynamic>>? coupons,
+  }) : coupons = coupons ?? [],
+        payMethods = payMethods ??
             [
               {'id': 'cod', 'title': 'الدفع عند الاستلام', 'kind': 'cod', 'info': '', 'needRef': false}
             ];
@@ -477,6 +481,7 @@ class AppSettings {
         'onlineFee': onlineFee,
         'minOrder': minOrder,
         'payMethods': payMethods,
+        'coupons': coupons,
       };
   factory AppSettings.fromJson(Map<String, dynamic> j) {
     final s = AppSettings(
@@ -498,6 +503,7 @@ class AppSettings {
       onlineFee: j['onlineFee'] == null ? 500 : _d(j['onlineFee']),
       minOrder: _d(j['minOrder']),
       payMethods: j['payMethods'] is List ? [for (final e in (j['payMethods'] as List)) Map<String, dynamic>.from(e as Map)] : null,
+      coupons: j['coupons'] is List ? [for (final e in (j['coupons'] as List)) Map<String, dynamic>.from(e as Map)] : null,
     );
     if ('${j['passHash'] ?? ''}'.isNotEmpty) {
       s.passHash = '${j['passHash']}';
@@ -566,9 +572,11 @@ class Customer {
   int id;
   String name, phone, address, notes;
   double? lat, lng; // موقع العميل على الخريطة
-  Customer({required this.id, required this.name, required this.phone, required this.address, this.notes = '', this.lat, this.lng});
+  String? uid; // حساب العميل في التطبيق (إن طلب إلكترونياً)
+  bool blocked;
+  Customer({required this.id, required this.name, required this.phone, required this.address, this.notes = '', this.lat, this.lng, this.uid, this.blocked = false});
   bool get hasLoc => lat != null && lng != null;
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'phone': phone, 'address': address, 'notes': notes, 'lat': lat, 'lng': lng};
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'phone': phone, 'address': address, 'notes': notes, 'lat': lat, 'lng': lng, 'uid': uid, 'blocked': blocked};
   factory Customer.fromJson(Map<String, dynamic> j) => Customer(
         id: j['id'],
         name: j['name'],
@@ -577,6 +585,8 @@ class Customer {
         notes: j['notes'] ?? '',
         lat: j['lat'] is num ? (j['lat'] as num).toDouble() : null,
         lng: j['lng'] is num ? (j['lng'] as num).toDouble() : null,
+        uid: j['uid'],
+        blocked: j['blocked'] == true,
       );
 }
 
@@ -600,12 +610,12 @@ class Captain {
 
 class OrderItem {
   int productId;
-  String name, unit;
+  String name, unit, note;
   double price, cost, qty;
-  OrderItem({required this.productId, required this.name, required this.price, this.cost = 0, required this.unit, required this.qty});
+  OrderItem({required this.productId, required this.name, required this.price, this.cost = 0, required this.unit, required this.qty, this.note = ''});
   double get lineTotal => price * qty * unitFactor(unit);
   double get lineCost => cost * qty * unitFactor(unit);
-  Map<String, dynamic> toJson() => {'productId': productId, 'name': name, 'price': price, 'cost': cost, 'unit': unit, 'qty': qty};
+  Map<String, dynamic> toJson() => {'productId': productId, 'name': name, 'price': price, 'cost': cost, 'unit': unit, 'qty': qty, 'note': note};
   factory OrderItem.fromJson(Map<String, dynamic> j) => OrderItem(
         productId: j['productId'],
         name: j['name'],
@@ -613,6 +623,7 @@ class OrderItem {
         cost: _d(j['cost']),
         unit: j['unit'] ?? 'piece',
         qty: _d(j['qty']),
+        note: '${j['note'] ?? ''}',
       );
 }
 
@@ -1791,6 +1802,33 @@ class CloudService extends ChangeNotifier {
     return _req(method, Uri.parse('$_base/$path.json'), body, {'Content-Type': 'application/json'});
   }
 
+  Future<Map<String, dynamic>?> fetchLegal() async {
+    final r = await _pub('GET', 'platform/legal');
+    if (!_ok(r)) return null;
+    final j = jsonDecode(r!.body);
+    return j is Map ? Map<String, dynamic>.from(j) : null;
+  }
+
+  /// يحذف حساب العميل وبياناته (يتطلب كلمة المرور)
+  Future<String?> deleteMyAccount(String pw) async {
+    final em = email;
+    final id = uid;
+    if (em == null || id == null || !isCustomer) return 'غير متاح لهذا الحساب';
+    final e = await _signInRaw(em, pw);
+    if (e != null) return 'كلمة المرور غير صحيحة';
+    await _db('DELETE', 'customerOrders/$id');
+    final d = await _db('DELETE', 'users/$id');
+    if (!_ok(d)) return 'تعذّر حذف البيانات، تحقق من الاتصال';
+    try {
+      await _req('POST', Uri.parse('https://identitytoolkit.googleapis.com/v1/accounts:delete?key=$kFbApiKey'), {'idToken': _token}, {'Content-Type': 'application/json'});
+    } catch (_) {}
+    await logout();
+    return null;
+  }
+
+  Future<bool> setBlocked(String customerUid, bool blocked) async =>
+      _ok(await _db(blocked ? 'PUT' : 'DELETE', 'blocked/$customerUid', body: blocked ? true : null));
+
   Future<void> checkUpdate() async {
     final r = await _pub('GET', 'platform/meta');
     if (_ok(r)) {
@@ -2844,7 +2882,7 @@ class AppStore extends ChangeNotifier {
       'customerLat': c?.lat,
       'customerLng': c?.lng,
       'items': [
-        for (final i in o.items) {'name': i.name, 'qty': i.qty, 'unit': i.unit, 'price': i.price, 'total': i.lineTotal}
+        for (final i in o.items) {'name': i.name, 'qty': i.qty, 'unit': i.unit, 'price': i.price, 'total': i.lineTotal, 'note': i.note}
       ],
       'subtotal': o.subtotal,
       'discount': o.discount,
@@ -3214,6 +3252,31 @@ class AppStore extends ChangeNotifier {
     return (sub: sub, missing: missing);
   }
 
+  void saveCoupons(List<Map<String, dynamic>> l) {
+    settings.coupons = l;
+    _save();
+  }
+
+  /// حساب خصم الكوبون لطلب وارد: (الخصم، الكود المقبول، رسالة)
+  ({double discount, String? code, String msg}) webDiscount(Map<String, dynamic> w) {
+    final raw = '${w['coupon'] ?? ''}'.trim().toUpperCase();
+    if (raw.isEmpty) return (discount: 0, code: null, msg: '');
+    final cp = settings.coupons.where((c) => '${c['code']}'.toUpperCase() == raw).firstOrNull;
+    if (cp == null) return (discount: 0, code: null, msg: 'الكوبون $raw غير موجود');
+    if (cp['active'] == false) return (discount: 0, code: null, msg: 'الكوبون $raw متوقف');
+    final until = DateTime.tryParse('${cp['until'] ?? ''}T23:59:59');
+    if (until != null && DateTime.fromMillisecondsSinceEpoch(cloud.trustedNowMs).isAfter(until)) return (discount: 0, code: null, msg: 'الكوبون $raw منتهي الصلاحية');
+    final max = (cp['max'] as num?)?.toInt() ?? 0;
+    final used = (cp['used'] as num?)?.toInt() ?? 0;
+    if (max > 0 && used >= max) return (discount: 0, code: null, msg: 'الكوبون $raw استُنفدت مرات استخدامه');
+    final sub = webSubtotal(w).sub;
+    final min = _d(cp['min']);
+    if (min > 0 && sub < min) return (discount: 0, code: null, msg: 'الكوبون $raw يتطلب طلباً بقيمة ${money(min)} على الأقل');
+    final v = _d(cp['value']);
+    final d = ('${cp['type']}' == 'pct' ? sub * v / 100 : v).clamp(0, sub).toDouble();
+    return (discount: d, code: raw, msg: 'خصم كوبون $raw: ${money(d)}');
+  }
+
   /// يحوّل الطلب الوارد إلى طلب حقيقي في النظام
   Future<({Order? order, String? error})> acceptWebOrder(Map<String, dynamic> w, {required int captainId, required double fee, required bool paidOk}) async {
     final lim = orderLimitProblem();
@@ -3236,7 +3299,7 @@ class AppStore extends ChangeNotifier {
         continue;
       }
       if (pr.track && q > pr.stock) return (order: null, error: 'الكمية المطلوبة من ${pr.name} أكبر من المخزون (${qtyText(pr.stock)})');
-      items.add(OrderItem(productId: pr.id, name: pr.name, price: pr.price, cost: pr.cost, unit: pr.unit, qty: q));
+      items.add(OrderItem(productId: pr.id, name: pr.name, price: pr.price, cost: pr.cost, unit: pr.unit, qty: q, note: '${it['note'] ?? ''}'.trim()));
     }
     if (items.isEmpty) return (order: null, error: 'لا توجد أصناف صالحة في هذا الطلب');
     Customer? cu = wn.isEmpty ? null : customers.where((x) => waNumber(x.phone) == wn).firstOrNull;
@@ -3249,25 +3312,34 @@ class AppStore extends ChangeNotifier {
         cu.lng = lng;
       }
     }
+    final wu = '${w['uid'] ?? ''}';
+    if (wu.isNotEmpty) cu.uid = wu;
     saveCustomer(cu);
+    final dc = webDiscount(w);
     final kind = '${pm['kind'] ?? 'cod'}';
     final ref = '${pm['ref'] ?? ''}'.trim();
     final notes = [
       if ('${cm['notes'] ?? ''}'.trim().isNotEmpty) '${cm['notes']}'.trim(),
       'طلب إلكتروني — ${pm['title'] ?? ''}${ref.isEmpty ? '' : ' (مرجع: $ref)'}',
       if (missing.isNotEmpty) 'أصناف غير موجودة: ${missing.join('، ')}',
+      if (dc.msg.isNotEmpty) dc.msg,
     ].join(' | ');
     final o = createOrder(
       customerId: cu.id,
       captainId: captainId,
       items: items,
       delivery: fee,
-      discount: 0,
+      discount: dc.discount,
       notes: notes,
       method: (kind != 'cod' && paidOk) ? 'prepaid' : 'cod',
       paidNow: 0,
     );
     o.source = 'web';
+    if (dc.code != null) {
+      o.coupon = dc.code!;
+      final i = settings.coupons.indexWhere((c) => '${c['code']}'.toUpperCase() == dc.code);
+      if (i >= 0) settings.coupons[i]['used'] = ((settings.coupons[i]['used'] as num?)?.toInt() ?? 0) + 1;
+    }
     o.webKey = key;
     o.webUid = '${w['uid'] ?? ''}';
     _save();
@@ -3288,6 +3360,7 @@ class AppStore extends ChangeNotifier {
         'total': _d(w['est']),
         'at': '${w['createdAt'] ?? DateTime.now().toIso8601String()}',
         'items': asMapList(w['items']).map((i) => '${i['name']} × ${qtyText(_d(i['qty']))}').join('، '),
+        'lines': [for (final i in asMapList(w['items'])) {'pid': (i['pid'] as num?)?.toInt() ?? 0, 'qty': _d(i['qty'])}],
       });
     }
     webOrders = webOrders.where((x) => '${x['_key']}' != key).toList();
@@ -3318,7 +3391,8 @@ class AppStore extends ChangeNotifier {
         'total': o.total,
         'delivery': o.delivery,
         'at': o.date.toIso8601String(),
-        'items': o.items.map((i) => '${i.name} × ${qtyText(i.qty)}').join('، '),
+        'items': o.items.map((i) => '${i.name}${i.note.isEmpty ? '' : ' (${i.note})'} × ${qtyText(i.qty)}').join('، '),
+        'lines': [for (final i in o.items) {'pid': i.productId, 'qty': i.qty}],
         'captainName': cap?.name ?? '',
         'captainPhone': st == 'delivering' ? (cap?.phone ?? '') : '',
       });
@@ -3527,7 +3601,7 @@ class AppStore extends ChangeNotifier {
 // ====================================================================
 
 String _itemsText(Order o) =>
-    o.items.map((i) => '• ${i.name} × ${qtyText(i.qty)} ${unitShort(i.unit)} = ${money(i.lineTotal)}').join('\n');
+    o.items.map((i) => '• ${i.name}${i.note.isEmpty ? '' : ' (${i.note})'} × ${qtyText(i.qty)} ${unitShort(i.unit)} = ${money(i.lineTotal)}').join('\n');
 
 String invoiceText(AppStore s, Order o) {
   final c = s.customer(o.customerId);
@@ -3545,7 +3619,7 @@ String invoiceText(AppStore s, Order o) {
       : o.customerDue <= 0
           ? 'المطلوب عند الاستلام: لا يوجد — طلبك مدفوع بالكامل ✅\n'
           : 'المطلوب عند الاستلام (شامل التوصيل): ${money(o.customerDue)}\n';
-  return 'مرحباً ${c?.name ?? ''} \n'
+  return 'مرحباً ${c?.name ?? ''} 🌿\n'
       'فاتورة طلبك من ${s.settings.storeName} رقم #${o.id}\n'
       '──────────────\n'
       '${_itemsText(o)}\n'
@@ -3977,7 +4051,10 @@ class _Line {
   final Product p;
   double qty;
   double price;
-  _Line(this.p, this.qty, [double? price]) : price = price ?? p.price;
+  String note;
+  _Line(this.p, this.qty, [double? price, String? note])
+      : price = price ?? p.price,
+        note = note ?? '';
 }
 
 class OrderFormPage extends StatefulWidget {
@@ -3997,6 +4074,7 @@ class _OrderFormPageState extends State<OrderFormPage> {
   String discType = 'fixed';
   String method = 'prepaid';
   String pq = '';
+  String cq = '';
   final Map<int, double> _reserved = {};
 
   @override
@@ -4009,7 +4087,7 @@ class _OrderFormPageState extends State<OrderFormPage> {
     captainId = e.captainId;
     for (final i in e.items) {
       final pr = st.product(i.productId) ?? Product(id: i.productId, name: i.name, price: i.price, unit: i.unit, track: false);
-      cart.add(_Line(pr, i.qty, i.price));
+      cart.add(_Line(pr, i.qty, i.price, i.note));
       if (e.status != 'cancel') _reserved[i.productId] = (_reserved[i.productId] ?? 0) + i.qty;
     }
     String t(double v) => qtyText(v).replaceAll(',', '');
@@ -4033,6 +4111,26 @@ class _OrderFormPageState extends State<OrderFormPage> {
 
   double get goods => (sub - disc).clamp(0, double.infinity).toDouble();
   double get total => goods + del;
+
+  void _repeatLast(AppStore s) {
+    final os = s.orders.where((o) => o.customerId == customerId).toList()..sort((a, b) => b.date.compareTo(a.date));
+    if (os.isEmpty) return;
+    final last = os.first;
+    var n = 0;
+    setState(() {
+      cart.clear();
+      for (final i in last.items) {
+        final p = s.product(i.productId);
+        if (p == null || !p.active) continue;
+        cart.add(_Line(p, i.qty.clamp(0, _avail(p)).toDouble(), null, i.note));
+        n++;
+      }
+      delivery.text = qtyText(last.delivery).replaceAll(',', '');
+      method = last.method == 'credit' ? 'cod' : last.method;
+      captainId ??= last.captainId;
+    });
+    toast(context, n == 0 ? 'لا توجد أصناف متاحة من الطلب السابق' : 'تم تحميل أصناف آخر طلب ($n) بالأسعار الحالية');
+  }
 
   void add(Product p) {
     setState(() {
@@ -4067,13 +4165,23 @@ class _OrderFormPageState extends State<OrderFormPage> {
           child: ListView(padding: const EdgeInsets.all(14), children: [
             LuxCard(
               child: Column(children: [
+                TextField(
+                  onChanged: (v) => setState(() => cq = v),
+                  decoration: const InputDecoration(hintText: 'بحث عن عميل بالاسم أو الهاتف', prefixIcon: Icon(Icons.search)),
+                ),
+                if (customerId != null && widget.edit == null && s.orders.any((o) => o.customerId == customerId))
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(onPressed: () => _repeatLast(s), icon: const Icon(Icons.replay_rounded, size: 18), label: const Text('تكرار آخر طلب لهذا العميل')),
+                  ),
+                const SizedBox(height: 10),
                 Row(children: [
                   Expanded(
                     child: DropdownButtonFormField<int>(
                       value: customerId,
                       isExpanded: true,
                       decoration: const InputDecoration(labelText: 'العميل', prefixIcon: Icon(Icons.person_outline)),
-                      items: [for (final c in s.customers) DropdownMenuItem(value: c.id, child: Text('${c.name} — ${c.phone}${c.hasLoc ? '  📍' : ''}', overflow: TextOverflow.ellipsis))],
+                      items: [for (final c in s.customers.where((c) => c.id == customerId || cq.trim().isEmpty || c.name.toLowerCase().contains(cq.trim().toLowerCase()) || c.phone.contains(cq.trim()))) DropdownMenuItem(value: c.id, child: Text('${c.name} — ${c.phone}${c.hasLoc ? '  📍' : ''}', overflow: TextOverflow.ellipsis))],
                       onChanged: (v) => setState(() => customerId = v),
                     ),
                   ),
@@ -4137,10 +4245,32 @@ class _OrderFormPageState extends State<OrderFormPage> {
                     flex: 3,
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(l.p.name, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
+                      if (l.note.isNotEmpty) Text('ملاحظة: ${l.note}', style: const TextStyle(color: C.orange, fontSize: 11, fontWeight: FontWeight.w700)),
                       Text('${money(l.price)} / ${unitName(l.p.unit)}', style: const TextStyle(color: C.muted, fontSize: 10)),
                       const SizedBox(height: 2),
                       Text(money(l.price * l.qty * unitFactor(l.p.unit)), style: const TextStyle(color: C.g2, fontWeight: FontWeight.w900)),
                     ]),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'ملاحظة على الصنف',
+                    icon: Icon(l.note.isEmpty ? Icons.edit_note_rounded : Icons.edit_note_rounded, color: l.note.isEmpty ? C.muted : C.orange),
+                    onPressed: () async {
+                      final c = TextEditingController(text: l.note);
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+                          title: Text(l.p.name, style: const TextStyle(fontSize: 15)),
+                          content: TextField(controller: c, maxLength: 80, decoration: const InputDecoration(labelText: 'ملاحظة (مثال: بدون بصل)')),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+                            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حفظ')),
+                          ],
+                        ),
+                      );
+                      if (ok == true) setState(() => l.note = c.text.trim());
+                    },
                   ),
                   IconButton(
                     visualDensity: VisualDensity.compact,
@@ -4310,7 +4440,7 @@ class _OrderFormPageState extends State<OrderFormPage> {
       if (l.qty > _avail(l.p)) return toast(context, 'الكمية المطلوبة من ${l.p.name} أكبر من المخزون (${qtyText(_avail(l.p))})');
       if (l.p.isPiece && l.qty != l.qty.roundToDouble()) return toast(context, 'صنف ${l.p.name} يُباع بالقطعة، أدخل رقماً صحيحاً');
     }
-    final items = [for (final l in cart) OrderItem(productId: l.p.id, name: l.p.name, price: l.price, cost: l.p.cost, unit: l.p.unit, qty: l.qty)];
+    final items = [for (final l in cart) OrderItem(productId: l.p.id, name: l.p.name, price: l.price, cost: l.p.cost, unit: l.p.unit, qty: l.qty, note: l.note)];
     final e = widget.edit;
     if (e != null) {
       final err = s.updateOrder(e,
@@ -4573,6 +4703,7 @@ class InvoiceCard extends StatelessWidget {
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text(o.items[i].name, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
+                          if (o.items[i].note.isNotEmpty) Text('ملاحظة: ${o.items[i].note}', style: const TextStyle(color: C.orange, fontSize: 11, fontWeight: FontWeight.w700)),
                           const SizedBox(height: 2),
                           Text('${qtyText(o.items[i].qty)} ${unitShort(o.items[i].unit)} × ${money(o.items[i].price)}', style: const TextStyle(color: C.muted, fontSize: 11)),
                         ]),
@@ -4601,7 +4732,7 @@ class InvoiceCard extends StatelessWidget {
                 TableRow(
                   decoration: BoxDecoration(color: i.isOdd ? const Color(0xFFFBFCFB) : Colors.white, border: const Border(bottom: BorderSide(color: Color(0xFFEDF1EE)))),
                   children: [
-                    cell(o.items[i].name, bold: true),
+                    cell(o.items[i].name + (o.items[i].note.isEmpty ? '' : '\n(${o.items[i].note})'), bold: true),
                     cell(money(o.items[i].price)),
                     cell(qtyText(o.items[i].qty)),
                     cell(unitShort(o.items[i].unit)),
@@ -5015,6 +5146,7 @@ class _CustomersPageState extends State<CustomersPage> {
           ),
           Badge2('$count طلب', C.g2),
           if (c.hasLoc) ...[const SizedBox(width: 6), Badge2('📍 موقع', C.blue)],
+          if (c.blocked) ...[const SizedBox(width: 6), Badge2('محظور', C.red)],
           if (s.customerDebt(c.id) > 0) ...[const SizedBox(width: 6), Badge2('عليه ${money(s.customerDebt(c.id))}', C.red)],
         ]),
         const SizedBox(height: 8),
@@ -5042,7 +5174,7 @@ class _CustomersPageState extends State<CustomersPage> {
               label: const Text('الموقع', style: TextStyle(color: C.blue)),
             ),
           TextButton.icon(
-            onPressed: () => sendWa(context, c.phone, 'مرحباً ${c.name}  من ${s.settings.storeName}'),
+            onPressed: () => sendWa(context, c.phone, 'مرحباً ${c.name} 🌿 من ${s.settings.storeName}'),
             icon: const Icon(Icons.chat_rounded, size: 18, color: C.wa),
             label: const Text('واتساب', style: TextStyle(color: C.wa)),
           ),
@@ -5163,7 +5295,7 @@ class _CustomerFormState extends State<_CustomerForm> {
             ),
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
-              onPressed: () => sendWa(context, phone.text, 'مرحباً ${name.text.trim()} \nلتسهيل وصول الكابتن إليك، أرسل لنا موقعك من واتساب: اضغط 📎 ثم "الموقع" ثم "إرسال موقعك الحالي". شكراً لك.'),
+              onPressed: () => sendWa(context, phone.text, 'مرحباً ${name.text.trim()} 🌿\nلتسهيل وصول الكابتن إليك، أرسل لنا موقعك من واتساب: اضغط 📎 ثم "الموقع" ثم "إرسال موقعك الحالي". شكراً لك.'),
               icon: const Icon(Icons.chat_rounded, size: 18, color: C.wa),
               label: const Text('اطلب الموقع من العميل', style: TextStyle(fontSize: 12)),
             ),
@@ -5860,6 +5992,11 @@ class _SettingsPageState extends State<SettingsPage> {
                     icon: const Icon(Icons.lock_reset_rounded),
                     label: const Text('تغيير كلمة المرور'),
                   ),
+                  TextButton.icon(
+                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LegalPage())),
+                    icon: const Icon(Icons.policy_rounded, size: 18),
+                    label: const Text('الشروط وسياسة الخصوصية'),
+                  ),
                   const SizedBox(height: 8),
                   TextButton.icon(
                     onPressed: () async {
@@ -6096,59 +6233,7 @@ class _HomeShellState extends State<HomeShell> {
     });
   }
 
-  Future<void> _forcePasswordChange() async {
-    final old = TextEditingController();
-    final p1 = TextEditingController();
-    final p2 = TextEditingController();
-    String? err;
-    var busy = false;
-    await showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => PopScope(
-        canPop: false,
-        child: StatefulBuilder(
-          builder: (ctx, set) => AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-            title: const Text('تأمين الحساب'),
-            content: SingleChildScrollView(
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const Text('هذه كلمة مرور مؤقتة. اختر كلمة مرور جديدة قبل المتابعة (8 أحرف فأكثر، حروف وأرقام).', style: TextStyle(fontSize: 12, color: C.muted, height: 1.6)),
-                const SizedBox(height: 12),
-                TextField(controller: old, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور المؤقتة')),
-                const SizedBox(height: 10),
-                TextField(controller: p1, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة')),
-                const SizedBox(height: 10),
-                TextField(controller: p2, obscureText: true, decoration: const InputDecoration(labelText: 'تأكيد كلمة المرور')),
-                if (err != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(err!, style: const TextStyle(color: C.red, fontWeight: FontWeight.w800, fontSize: 12))),
-              ]),
-            ),
-            actions: [
-              FilledButton(
-                onPressed: busy
-                    ? null
-                    : () async {
-                        if (p1.text != p2.text) return set(() => err = 'كلمتا المرور غير متطابقتين');
-                        set(() {
-                          busy = true;
-                          err = null;
-                        });
-                        final e = await cloud.changePassword(old.text, p1.text);
-                        if (e != null) return set(() {
-                          busy = false;
-                          err = e;
-                        });
-                        if (ctx.mounted) Navigator.pop(ctx);
-                      },
-                child: Text(busy ? 'جاري الحفظ...' : 'حفظ ومتابعة'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (mounted) toast(context, 'تم تحديث كلمة المرور ✓');
-  }
+  Future<void> _forcePasswordChange() => forcePasswordChange(context);
 
   @override
   void dispose() {
@@ -6384,6 +6469,61 @@ class _SplashGateState extends State<_SplashGate> {
   }
 }
 
+/// نافذة إجبارية لتغيير كلمة المرور المؤقتة (للمالك والكابتن)
+Future<void> forcePasswordChange(BuildContext context) async {
+  final old = TextEditingController();
+  final p1 = TextEditingController();
+  final p2 = TextEditingController();
+  String? err;
+  var busy = false;
+  await showDialog(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => PopScope(
+      canPop: false,
+      child: StatefulBuilder(
+        builder: (ctx, set) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+          title: const Text('تأمين الحساب'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Text('هذه كلمة مرور مؤقتة. اختر كلمة مرور جديدة قبل المتابعة (8 أحرف فأكثر، حروف وأرقام).', style: TextStyle(fontSize: 12, color: C.muted, height: 1.6)),
+              const SizedBox(height: 12),
+              TextField(controller: old, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور المؤقتة')),
+              const SizedBox(height: 10),
+              TextField(controller: p1, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة')),
+              const SizedBox(height: 10),
+              TextField(controller: p2, obscureText: true, decoration: const InputDecoration(labelText: 'تأكيد كلمة المرور')),
+              if (err != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(err!, style: const TextStyle(color: C.red, fontWeight: FontWeight.w800, fontSize: 12))),
+            ]),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      if (p1.text != p2.text) return set(() => err = 'كلمتا المرور غير متطابقتين');
+                      set(() {
+                        busy = true;
+                        err = null;
+                      });
+                      final e = await cloud.changePassword(old.text, p1.text);
+                      if (e != null) return set(() {
+                        busy = false;
+                        err = e;
+                      });
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    },
+              child: Text(busy ? 'جاري الحفظ...' : 'حفظ ومتابعة'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (context.mounted) toast(context, 'تم تحديث كلمة المرور ✓');
+}
+
 class SaladBarApp extends StatelessWidget {
   const SaladBarApp({super.key});
   @override
@@ -6446,6 +6586,9 @@ class _CaptainHomeState extends State<CaptainHome> {
     super.initState();
     _load();
     timer = Timer.periodic(const Duration(seconds: 8), (_) => _load());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && cloud.mustChange) forcePasswordChange(context);
+    });
   }
 
   @override
@@ -6618,7 +6761,7 @@ class _CaptainHomeState extends State<CaptainHome> {
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(color: C.bg, borderRadius: BorderRadius.circular(12)),
             child: Text(
-              items.map((i) => '• ${i['name']} × ${qtyText(_d(i['qty']))} ${unitShort('${i['unit'] ?? ''}')}').join('\n'),
+              items.map((i) => '• ${i['name']}${'${i['note'] ?? ''}'.isEmpty ? '' : ' (${i['note']})'} × ${qtyText(_d(i['qty']))} ${unitShort('${i['unit'] ?? ''}')}').join('\n'),
               style: const TextStyle(fontSize: 12, height: 1.6),
             ),
           ),
@@ -6646,7 +6789,7 @@ class _CaptainHomeState extends State<CaptainHome> {
           if (phone.isNotEmpty) TextButton.icon(onPressed: () => callPhone(context, phone), icon: const Icon(Icons.call_rounded, size: 18, color: C.blue), label: const Text('اتصال', style: TextStyle(color: C.blue))),
           TextButton.icon(onPressed: () => openNavigation(context, lat: lat, lng: lng, address: addr), icon: Icon(hasLoc ? Icons.navigation_rounded : Icons.map_rounded, size: 18, color: C.purple), label: Text(hasLoc ? 'ملاحة للموقع' : 'الخريطة', style: const TextStyle(color: C.purple))),
           if (st == 'new' || st == 'prep' || st == 'delivery') TextButton.icon(onPressed: () => _saveLoc(o), icon: const Icon(Icons.pin_drop_rounded, size: 18, color: C.orange), label: const Text('حفظ موقع العميل', style: TextStyle(color: C.orange))),
-          if (phone.isNotEmpty) TextButton.icon(onPressed: () => sendWa(context, phone, 'مرحباً ${o['customerName'] ?? ''}  أنا الكابتن ${cloud.name ?? ''} من ${o['store'] ?? 'المتجر'}، في الطريق إليك بطلبك #$id.'), icon: const Icon(Icons.chat_rounded, size: 18, color: C.wa), label: const Text('واتساب', style: TextStyle(color: C.wa))),
+          if (phone.isNotEmpty) TextButton.icon(onPressed: () => sendWa(context, phone, 'مرحباً ${o['customerName'] ?? ''} 🌿 أنا الكابتن ${cloud.name ?? ''} من ${o['store'] ?? 'المتجر'}، في الطريق إليك بطلبك #$id.'), icon: const Icon(Icons.chat_rounded, size: 18, color: C.wa), label: const Text('واتساب', style: TextStyle(color: C.wa))),
         ]),
         if (st == 'new' || st == 'prep') ...[
           const SizedBox(height: 6),

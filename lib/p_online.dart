@@ -130,6 +130,14 @@ class _OnlineSettingsPageState extends State<OnlineSettingsPage> {
                 }),
               ]),
             ),
+            const PageHead('الكوبونات والعروض'),
+            LuxCard(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text('${cfg.coupons.where((c) => c['active'] != false).length} كوبون فعّال. يُدخل العميل الكود في سلته ويُحتسب الخصم عند قبولك للطلب.', style: const TextStyle(color: C.muted, fontSize: 12, height: 1.6)),
+                const SizedBox(height: 10),
+                LuxButton('إدارة الكوبونات', Icons.discount_rounded, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CouponsPage()))),
+              ]),
+            ),
             PageHead('طرق الدفع', trailing: FilledButton.icon(onPressed: _editPay, icon: const Icon(Icons.add), label: const Text('إضافة'))),
             for (final m in cfg.payMethods)
               LuxCard(
@@ -320,7 +328,7 @@ class _WebOrdersPageState extends State<WebOrdersPage> {
           child: Text(
             its.map((i) {
               final pr = s.product((i['pid'] as num?)?.toInt() ?? 0);
-              return '• ${pr?.name ?? '${i['name']} ⚠ غير موجود'} × ${qtyText(_d(i['qty']))}${pr == null ? '' : ' = ${money(pr.price * _d(i['qty']) * unitFactor(pr.unit))}'}';
+              return '• ${pr?.name ?? '${i['name']} ⚠ غير موجود'}${'${i['note'] ?? ''}'.isEmpty ? '' : ' (${i['note']})'} × ${qtyText(_d(i['qty']))}${pr == null ? '' : ' = ${money(pr.price * _d(i['qty']) * unitFactor(pr.unit))}'}';
             }).join('\n'),
             style: const TextStyle(fontSize: 12.5, height: 1.7),
           ),
@@ -337,7 +345,13 @@ class _WebOrdersPageState extends State<WebOrdersPage> {
           Badge2('${pm['title'] ?? 'دفع'}', pm['kind'] == 'cod' ? C.orange : C.g2),
           if ('${pm['ref'] ?? ''}'.isNotEmpty) Badge2('مرجع: ${pm['ref']}', C.blue),
           if (lat != null) Badge2('📍 موقع', C.blue),
+          if ('${w['coupon'] ?? ''}'.isNotEmpty) Badge2('🎟 ${w['coupon']}', C.purple),
         ]),
+        if ('${w['coupon'] ?? ''}'.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(s.webDiscount(w).msg, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: s.webDiscount(w).code == null ? C.red : C.g2)),
+          ),
         const Divider(height: 18),
         Wrap(children: [
           if (phone.isNotEmpty) TextButton.icon(onPressed: () => callPhone(context, phone), icon: const Icon(Icons.call_rounded, size: 18, color: C.blue), label: const Text('اتصال', style: TextStyle(color: C.blue))),
@@ -413,6 +427,7 @@ class _AcceptSheetState extends State<_AcceptSheet> {
     final pm = Map<String, dynamic>.from((w['payment'] as Map?) ?? {});
     final prepaid = pm['kind'] != null && pm['kind'] != 'cod';
     final tot = s.webSubtotal(w);
+    final dc = s.webDiscount(w);
     final f = num2(fee.text);
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('قبول الطلب وإسناده', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: C.g)),
@@ -444,9 +459,10 @@ class _AcceptSheetState extends State<_AcceptSheet> {
         decoration: BoxDecoration(color: C.gold.withOpacity(.12), borderRadius: BorderRadius.circular(14)),
         child: Column(children: [
           Row(children: [const Text('الأصناف'), const Spacer(), Text(money(tot.sub), style: const TextStyle(fontWeight: FontWeight.w900))]),
+          if (dc.discount > 0) Row(children: [Text('خصم الكوبون ${dc.code}'), const Spacer(), Text('- ${money(dc.discount)}', style: const TextStyle(fontWeight: FontWeight.w900, color: C.red))]),
           Row(children: [const Text('التوصيل'), const Spacer(), Text(money(f), style: const TextStyle(fontWeight: FontWeight.w900))]),
           const Divider(),
-          Row(children: [const Text('الإجمالي', style: TextStyle(fontWeight: FontWeight.w900)), const Spacer(), Text(money(tot.sub + f), style: TextStyle(fontWeight: FontWeight.w900, color: C.g, fontSize: 16))]),
+          Row(children: [const Text('الإجمالي', style: TextStyle(fontWeight: FontWeight.w900)), const Spacer(), Text(money(tot.sub - dc.discount + f), style: TextStyle(fontWeight: FontWeight.w900, color: C.g, fontSize: 16))]),
         ]),
       ),
       const SizedBox(height: 12),
@@ -471,6 +487,149 @@ class _AcceptSheetState extends State<_AcceptSheet> {
                 }
               }
             }),
+      const SizedBox(height: 8),
+    ]);
+  }
+}
+
+
+// ---------------- الكوبونات ----------------
+
+class CouponsPage extends StatelessWidget {
+  const CouponsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppStore>();
+    final l = s.settings.coupons;
+    return Scaffold(
+      appBar: AppBar(title: const Text('الكوبونات والعروض'), flexibleSpace: Container(decoration: BoxDecoration(gradient: C.brandGradient))),
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: C.gold,
+        foregroundColor: C.dark,
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('كوبون جديد', style: TextStyle(fontWeight: FontWeight.w900)),
+        onPressed: () => showSheet(context, (_) => const _CouponSheet()),
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 700),
+          child: ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 100), children: [
+            const Text('يُدخل العميل الكود في سلته داخل التطبيق، ويُحتسب الخصم عند قبولك للطلب بعد التحقق من الصلاحية والحد الأدنى وعدد مرات الاستخدام.', style: TextStyle(color: C.muted, fontSize: 12, height: 1.6)),
+            const SizedBox(height: 10),
+            if (l.isEmpty) const Empty('لا توجد كوبونات بعد', icon: Icons.discount_outlined),
+            for (final c in l)
+              LuxCard(
+                accent: c['active'] == false ? C.muted : C.g2,
+                onTap: () => showSheet(context, (_) => _CouponSheet(coupon: c)),
+                child: Row(children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('${c['code']}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, letterSpacing: 1)),
+                      Text(
+                          '${'${c['type']}' == 'pct' ? '${qtyText(_d(c['value']))}%' : money(_d(c['value']))} خصم'
+                          '${_d(c['min']) > 0 ? ' • حد أدنى ${money(_d(c['min']))}' : ''}'
+                          '${'${c['until'] ?? ''}'.isEmpty ? '' : ' • حتى ${c['until']}'}',
+                          style: const TextStyle(color: C.muted, fontSize: 11.5)),
+                      Text('استُخدم ${(c['used'] as num?)?.toInt() ?? 0}${((c['max'] as num?)?.toInt() ?? 0) > 0 ? ' من ${c['max']}' : ' مرة'}', style: const TextStyle(color: C.muted, fontSize: 11.5)),
+                    ]),
+                  ),
+                  Badge2(c['active'] == false ? 'متوقف' : 'فعّال', c['active'] == false ? C.muted : C.g2),
+                ]),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _CouponSheet extends StatefulWidget {
+  final Map<String, dynamic>? coupon;
+  const _CouponSheet({this.coupon});
+  @override
+  State<_CouponSheet> createState() => _CouponSheetState();
+}
+
+class _CouponSheetState extends State<_CouponSheet> {
+  late final code = TextEditingController(text: '${widget.coupon?['code'] ?? ''}');
+  late final value = TextEditingController(text: widget.coupon == null ? '' : qtyText(_d(widget.coupon!['value'])).replaceAll(',', ''));
+  late final minO = TextEditingController(text: widget.coupon == null ? '0' : qtyText(_d(widget.coupon!['min'])).replaceAll(',', ''));
+  late final maxU = TextEditingController(text: '${widget.coupon?['max'] ?? 0}');
+  late String type = '${widget.coupon?['type'] ?? 'pct'}';
+  late String until = '${widget.coupon?['until'] ?? ''}';
+  late bool active = widget.coupon?['active'] != false;
+
+  @override
+  Widget build(BuildContext context) {
+    final st = context.read<AppStore>();
+    final edit = widget.coupon != null;
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(edit ? 'تعديل الكوبون' : 'كوبون جديد', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: C.g)),
+      const SizedBox(height: 12),
+      inp('الكود (حروف إنجليزية وأرقام)', code),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: DropdownButtonFormField<String>(
+          value: type,
+          decoration: const InputDecoration(labelText: 'نوع الخصم'),
+          items: const [DropdownMenuItem(value: 'pct', child: Text('نسبة مئوية %')), DropdownMenuItem(value: 'amt', child: Text('مبلغ ثابت'))],
+          onChanged: (v) => setState(() => type = v!),
+        ),
+      ),
+      inp(type == 'pct' ? 'نسبة الخصم %' : 'مبلغ الخصم (${Cur.code})', value, type: numType),
+      Row(children: [
+        Expanded(child: inp('أدنى قيمة للطلب', minO, type: numType)),
+        const SizedBox(width: 10),
+        Expanded(child: inp('أقصى مرات استخدام (0 = بلا حد)', maxU, type: TextInputType.number)),
+      ]),
+      Row(children: [
+        Expanded(child: Text(until.isEmpty ? 'بلا تاريخ انتهاء' : 'ينتهي: $until', style: const TextStyle(fontWeight: FontWeight.w700))),
+        TextButton(
+          onPressed: () async {
+            final now = DateTime.fromMillisecondsSinceEpoch(cloud.trustedNowMs);
+            final d = await showDatePicker(context: context, initialDate: now.add(const Duration(days: 30)), firstDate: now, lastDate: now.add(const Duration(days: 1100)));
+            if (d != null) setState(() => until = dayKey(d));
+          },
+          child: const Text('تحديد التاريخ'),
+        ),
+        if (until.isNotEmpty) TextButton(onPressed: () => setState(() => until = ''), child: const Text('إزالة')),
+      ]),
+      SwitchListTile(contentPadding: EdgeInsets.zero, activeColor: C.accent, title: const Text('فعّال'), value: active, onChanged: (v) => setState(() => active = v)),
+      const SizedBox(height: 6),
+      LuxButton('حفظ', Icons.save_rounded, () {
+        final cd = code.text.trim().toUpperCase();
+        if (!RegExp(r'^[A-Z0-9]{3,20}$').hasMatch(cd)) return toast(context, 'الكود: حروف إنجليزية وأرقام (3 إلى 20)');
+        final v = num2(value.text);
+        if (v <= 0) return toast(context, 'أدخل قيمة الخصم');
+        if (type == 'pct' && v > 100) return toast(context, 'النسبة لا تتجاوز 100%');
+        final list = [for (final c in st.settings.coupons) Map<String, dynamic>.from(c)];
+        final dup = list.indexWhere((c) => '${c['code']}'.toUpperCase() == cd);
+        final editIdx = edit ? list.indexWhere((c) => '${c['code']}'.toUpperCase() == '${widget.coupon!['code']}'.toUpperCase()) : -1;
+        if (dup >= 0 && dup != editIdx) return toast(context, 'هذا الكود موجود مسبقاً');
+        final entry = {'code': cd, 'type': type, 'value': v, 'min': num2(minO.text), 'max': int.tryParse(maxU.text.trim()) ?? 0, 'until': until, 'active': active, 'used': edit ? (widget.coupon!['used'] ?? 0) : 0};
+        if (editIdx >= 0) {
+          list[editIdx] = entry;
+        } else {
+          list.add(entry);
+        }
+        st.saveCoupons(list);
+        Navigator.pop(context);
+        toast(context, 'تم حفظ الكوبون');
+      }),
+      if (edit) ...[
+        const SizedBox(height: 8),
+        TextButton.icon(
+          onPressed: () async {
+            if (!await confirmDialog(context, 'حذف هذا الكوبون؟', yes: 'حذف')) return;
+            final list = [for (final c in st.settings.coupons) if ('${c['code']}'.toUpperCase() != '${widget.coupon!['code']}'.toUpperCase()) Map<String, dynamic>.from(c)];
+            st.saveCoupons(list);
+            if (context.mounted) Navigator.pop(context);
+          },
+          icon: const Icon(Icons.delete_outline_rounded, color: C.red),
+          label: const Text('حذف', style: TextStyle(color: C.red)),
+        ),
+      ],
       const SizedBox(height: 8),
     ]);
   }
