@@ -6,7 +6,7 @@ on:
         description: 'اسم التطبيق (مثال: DAR أو اسم مشروع العميل)'
         default: 'DAR'
       app_id:
-        description: 'معرّف الحزمة: حروف إنجليزية صغيرة وأرقام (مثال: app أو admin أو d4k9x2)'
+        description: 'معرّف العميل (مثال: d4k9x2) أو admin لتطبيق الإدارة، أو ALL لتحديث كل المتاجر دفعة واحدة'
         default: 'app'
       admin:
         description: 'نسخة مدير المنصة؟ (true أو false)'
@@ -21,12 +21,64 @@ on:
     branches: [main, master]
 
 jobs:
-  build:
+  plan:
     runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: m
+        env:
+          APP_ID: ${{ inputs.app_id || 'app' }}
+          BRAND: ${{ inputs.brand_name || 'DAR' }}
+          ADMIN: ${{ inputs.admin || 'false' }}
+          PRIMARY: ${{ inputs.primary || '1B4D3E' }}
+          SECONDARY: ${{ inputs.secondary || 'D4AF37' }}
+          SUPER_EMAIL: ${{ secrets.SUPER_EMAIL }}
+          SUPER_PASSWORD: ${{ secrets.SUPER_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import os, json, re, urllib.request
+          app = (os.environ.get('APP_ID') or 'app').strip() or 'app'
+          if app.upper() != 'ALL':
+              inc = [{'app_id': app, 'brand_name': os.environ.get('BRAND') or 'DAR', 'admin': os.environ.get('ADMIN') or 'false',
+                      'primary': os.environ.get('PRIMARY') or '1B4D3E', 'secondary': os.environ.get('SECONDARY') or 'D4AF37'}]
+          else:
+              email = os.environ.get('SUPER_EMAIL', ''); pw = os.environ.get('SUPER_PASSWORD', '')
+              if not email or not pw:
+                  raise SystemExit('لتحديث كل المتاجر أضف السرّين SUPER_EMAIL و SUPER_PASSWORD في GitHub (Settings ← Secrets)')
+              cfg = open('lib/cloud_config.dart', encoding='utf-8').read()
+              key = re.search(r"kFbApiKey\s*=\s*'([^']+)'", cfg).group(1)
+              db = re.search(r"kFbDbUrl\s*=\s*'([^']+)'", cfg).group(1).rstrip('/')
+              req = urllib.request.Request('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + key,
+                                           data=json.dumps({'email': email, 'password': pw, 'returnSecureToken': True}).encode(),
+                                           headers={'Content-Type': 'application/json'})
+              tok = json.loads(urllib.request.urlopen(req, timeout=30).read().decode())['idToken']
+              tenants = json.loads(urllib.request.urlopen(db + '/tenants.json?auth=' + tok, timeout=30).read().decode()) or {}
+              inc = []
+              for tid, t in tenants.items():
+                  if not isinstance(t, dict) or t.get('status') != 'active':
+                      continue
+                  b = t.get('brand') or {}
+                  inc.append({'app_id': tid, 'brand_name': t.get('name') or tid, 'admin': 'false',
+                              'primary': b.get('primary') or '1B4D3E', 'secondary': b.get('secondary') or 'D4AF37'})
+              if not inc:
+                  raise SystemExit('لا يوجد عملاء نشطون للبناء')
+          print('builds:', [i['app_id'] for i in inc])
+          open(os.environ['GITHUB_OUTPUT'], 'a').write('matrix=' + json.dumps({'include': inc}, ensure_ascii=False) + '\n')
+          PY
+
+  build:
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
@@ -34,6 +86,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          cache: true
 
       - name: Create Android project
         run: |
@@ -45,13 +98,11 @@ jobs:
 
       - name: Patch AndroidManifest
         env:
-          BRAND_NAME: ${{ inputs.brand_name || 'DAR' }}
+          BRAND_NAME: ${{ matrix.brand_name }}
         run: |
           python3 - <<'PY'
-          import os
-          from xml.sax.saxutils import escape
-
           p = 'android/app/src/main/AndroidManifest.xml'
+          import os
           s = open(p, encoding='utf-8').read()
           add = '''<uses-permission android:name="android.permission.INTERNET"/>
               <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
@@ -62,15 +113,13 @@ jobs:
               </queries>
               <application'''
           s = s.replace('<application', add, 1)
-          raw_brand = os.environ.get('BRAND_NAME', 'DAR').strip() or 'DAR'
-          safe_brand = escape(raw_brand, {'"': '&quot;', "'": '&apos;'})
-          s = s.replace('android:label="dar_app"', 'android:label="' + safe_brand + '"')
+          s = s.replace('android:label="dar_app"', 'android:label="' + os.environ.get('BRAND_NAME', 'DAR').replace('"', '') + '"')
           open(p, 'w', encoding='utf-8').write(s)
           PY
 
       - name: Sign with permanent key
         env:
-          APP_ID: ${{ inputs.app_id || 'app' }}
+          APP_ID: ${{ matrix.app_id }}
           KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
           KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
@@ -97,7 +146,6 @@ jobs:
               buildTypes {'''
               s = s.replace('buildTypes {', block, 1)
               s, n = re.subn(r'signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)', 'signingConfig = signingConfigs.getByName("release")', s)
-              s = s.replace('release {', 'release {\n            signingConfig = signingConfigs.getByName("release")')
           else:
               p = gr
               s = open(p, encoding='utf-8').read()
@@ -114,7 +162,8 @@ jobs:
               s, n = re.subn(r'signingConfig\s+signingConfigs\.debug', 'signingConfig signingConfigs.release', s)
           if n == 0:
               raise SystemExit('تعذر ضبط التوقيع في ' + p)
-          app_id = re.sub(r'[^a-z0-9]', '', os.environ.get('APP_ID', 'app').lower()) or 'app'
+          import os as _os
+          app_id = re.sub(r'[^a-z0-9]', '', _os.environ.get('APP_ID', 'app').lower()) or 'app'
           s, n2 = re.subn(r'(applicationId\s*=?\s*)"[^"]+"', lambda m: m.group(1) + '"com.dar.' + app_id + '"', s)
           if n2 == 0:
               raise SystemExit('تعذر ضبط معرّف الحزمة')
@@ -124,73 +173,64 @@ jobs:
 
       - name: App icon
         env:
-          ADMIN: ${{ inputs.admin || 'false' }}
-          APP_ID: ${{ inputs.app_id || 'app' }}
-          PRIMARY: ${{ inputs.primary || '1B4D3E' }}
-          SECONDARY: ${{ inputs.secondary || 'D4AF37' }}
+          ADMIN: ${{ matrix.admin }}
+          APP_ID: ${{ matrix.app_id }}
+          PRIMARY: ${{ matrix.primary }}
+          SECONDARY: ${{ matrix.secondary }}
         run: |
           python3 -m pip install pillow
           python3 - <<'PY'
-          import os, io, base64, json, re, urllib.request, colorsys, math, glob
-          from PIL import Image, ImageDraw, ImageChops, ImageOps
-
+          import os, sys, math
+          from PIL import Image, ImageDraw
+          import os, colorsys
           def hx(h):
               h = h.strip().lstrip('#')
               return tuple(int(h[i:i+2], 16) for i in (0, 2, 4))
-
-          P = hx(os.environ.get('PRIMARY', '1B4D3E'))
-          G = hx(os.environ.get('SECONDARY', 'D4AF37'))
-
+          P = hx(os.environ.get('PRIMARY', '1B4D3E')); G = hx(os.environ.get('SECONDARY', 'D4AF37'))
           def adj(c, f):
               h, l, s = colorsys.rgb_to_hls(*[v / 255 for v in c])
               r, g, b = colorsys.hls_to_rgb(h, min(1, max(0, l * f)), s)
               return (int(r * 255), int(g * 255), int(b * 255))
-
-          def trim_outer_margins(im):
-              im = im.convert('RGBA')
-              # إزالة الشفافية الخارجية إن وُجدت
-              alpha_bbox = im.split()[3].getbbox()
-              if alpha_bbox:
-                  im = im.crop(alpha_bbox)
-              # إزالة الهوامش البيضاء أو شبه البيضاء حول الشعار
-              rgb = im.convert('RGB')
-              white_bg = Image.new('RGB', rgb.size, (255, 255, 255))
-              diff = ImageChops.difference(rgb, white_bg)
-              mask = diff.point(lambda x: 255 if x > 20 else 0).convert('L')
-              bbox = mask.getbbox()
-              if bbox and (bbox[2] - bbox[0]) > 40 and (bbox[3] - bbox[1]) > 40:
-                  im = im.crop(bbox)
-              return im
-
-          C1 = adj(P, .45)
-          C2 = adj(P, 1.15)
+          C1 = adj(P, .45); C2 = adj(P, 1.15)
           S = 1024
-
-          # أيقونة الأدمن الافتراضية الكاملة للمربع
-          img = Image.new('RGBA', (S, S), (255, 255, 255, 255))
+          img = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+          d = ImageDraw.Draw(img)
+          # خلفية: مربع بزوايا دائرية بتدرج أخضر
           bg = Image.new('RGBA', (S, S))
           px = bg.load()
           for y in range(S):
               for x in range(S):
                   t = (x * 0.4 + y * 0.6) / S
-                  r = int(C1[0] + (C2[0] - C1[0]) * t)
-                  g = int(C1[1] + (C2[1] - C1[1]) * t)
-                  b = int(C1[2] + (C2[2] - C1[2]) * t)
+                  r = int(C1[0] + (C2[0] - C1[0]) * t); g = int(C1[1] + (C2[1] - C1[1]) * t); b = int(C1[2] + (C2[2] - C1[2]) * t)
                   px[x, y] = (r, g, b, 255)
-          img.paste(bg, (0, 0))
+          mask = Image.new('L', (S, S), 0)
+          ImageDraw.Draw(mask).rounded_rectangle((0, 0, S - 1, S - 1), radius=230, fill=255)
+          img.paste(bg, (0, 0), mask)
           d = ImageDraw.Draw(img)
-          d.ellipse((140, 140, 884, 884), outline=G + (255,), width=28)
+          # حلقة ذهبية
+          d.ellipse((190, 190, 834, 834), outline=G + (255,), width=26)
+          # ورقة بيضاء (شكل ورقة نبات)
           cx, cy = 512, 512
-          left = [(cx - 240 * math.sin(math.pi * (i / 40)), cy + 280 - 560 * (i / 40)) for i in range(41)]
-          right = [(cx + 240 * math.sin(math.pi * (i / 40)), cy + 280 - 560 * (i / 40)) for i in range(40, -1, -1)]
+          pts = []
+          for i in range(0, 181):
+              a = math.radians(i)
+              pts.append((cx + 175 * math.sin(a) * (1 - 0.0), cy - 250 * math.cos(a) * 0.98 + 0))
+          # شكل ورقة: قوسان متقابلان
+          leaf = []
+          for t in [i / 40 for i in range(41)]:
+              leaf.append((cx - 210 * math.sin(math.pi * t) * 0.9 + 0, cy + 250 - 500 * t))
+          left = [(cx - 215 * math.sin(math.pi * (i / 40)), cy + 250 - 500 * (i / 40)) for i in range(41)]
+          right = [(cx + 215 * math.sin(math.pi * (i / 40)), cy + 250 - 500 * (i / 40)) for i in range(40, -1, -1)]
           d.polygon(left + right, fill=(255, 255, 255, 255))
-          d.line((cx, cy + 280, cx, cy - 280), fill=C2 + (255,), width=14)
+          # عرق الورقة
+          d.line((cx, cy + 250, cx, cy - 250), fill=C2 + (255,), width=14)
           for k in range(1, 5):
-              y = cy + 280 - k * 112
-              d.line((cx, y, cx - 100, y - 65), fill=C2 + (255,), width=9)
-              d.line((cx, y, cx + 100, y - 65), fill=C2 + (255,), width=9)
-
-          # جلب شعار العميل وجعله يملأ مربع الأيقونة بالكامل
+              y = cy + 250 - k * 100
+              d.line((cx, y, cx - 90, y - 60), fill=C2 + (255,), width=9)
+              d.line((cx, y, cx + 90, y - 60), fill=C2 + (255,), width=9)
+          out = 'android/app/src/main/res'
+          import io, base64, json, re, urllib.request
+          logo = None
           if os.environ.get('ADMIN', 'false') != 'true':
               try:
                   cfg = open('lib/cloud_config.dart', encoding='utf-8').read()
@@ -198,50 +238,31 @@ jobs:
                   app = re.sub(r'[^a-z0-9]', '', os.environ.get('APP_ID', '').lower())
                   data = json.loads(urllib.request.urlopen(db + '/tenantAssets/' + app + '/logo.json', timeout=20).read().decode())
                   if isinstance(data, str) and ',' in data:
-                      raw_logo = Image.open(io.BytesIO(base64.b64decode(data.split(',', 1)[1]))).convert('RGBA')
-                      trimmed = trim_outer_margins(raw_logo)
-                      # وضع الشعار فوق خلفية بيضاء كاملة ثم ملء مربع 1024x1024 بالكامل
-                      full_canvas = Image.new('RGBA', trimmed.size, (255, 255, 255, 255))
-                      full_canvas.paste(trimmed, (0, 0), trimmed)
-                      img = ImageOps.fit(full_canvas, (S, S), Image.Resampling.LANCZOS).convert('RGBA')
-                      print('full-square client logo applied')
+                      logo = Image.open(io.BytesIO(base64.b64decode(data.split(',', 1)[1]))).convert('RGBA')
+                      print('client logo applied')
               except Exception as e:
                   print('no client logo:', e)
-
-          out = 'android/app/src/main/res'
-          # إزالة أي ملفات adaptive أو round قديمة قد تسبب قصاً أو دوائر غير مرغوبة
-          for xml_path in glob.glob(os.path.join(out, 'mipmap-*', 'ic_launcher.xml')):
-              os.remove(xml_path)
-
+          if logo is not None:
+              d.ellipse((200, 200, 824, 824), fill=(255, 255, 255, 255))
+              logo.thumbnail((540, 540))
+              img.paste(logo, ((S - logo.width) // 2, (S - logo.height) // 2), logo)
           sizes = {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}
-          for k, v in sizes.items():
-              dd = os.path.join(out, 'mipmap-' + k)
-              os.makedirs(dd, exist_ok=True)
-              resized = img.resize((v, v), Image.Resampling.LANCZOS).convert('RGB')
-              resized.save(os.path.join(dd, 'ic_launcher.png'), format='PNG')
-              resized.save(os.path.join(dd, 'ic_launcher_round.png'), format='PNG')
-          print('full-square icons written')
+          if out:
+              for k, v in sizes.items():
+                  dd = os.path.join(out, 'mipmap-' + k)
+                  os.makedirs(dd, exist_ok=True)
+                  img.resize((v, v), Image.LANCZOS).save(os.path.join(dd, 'ic_launcher.png'))
+          print('icons written')
           PY
 
-      - name: Force compileSdk 36 and disable lint for all modules
+      - name: Force compileSdk 36 for plugins
         run: |
           mkdir -p ~/.gradle/init.d
-          cat > ~/.gradle/init.d/fix-android.gradle <<'GR'
+          cat > ~/.gradle/init.d/fix-compilesdk.gradle <<'GR'
           allprojects {
             afterEvaluate { p ->
-              if (p.plugins.hasPlugin('com.android.application') || p.plugins.hasPlugin('com.android.library')) {
+              if (p.plugins.hasPlugin('com.android.library')) {
                 p.android.compileSdkVersion 36
-              }
-              if (p.hasProperty('android') && p.android.hasProperty('lint')) {
-                p.android.lint {
-                  checkReleaseBuilds false
-                  abortOnError false
-                }
-              }
-            }
-            tasks.configureEach { t ->
-              if (t.name.toLowerCase().contains('lint')) {
-                t.enabled = false
               }
             }
           }
@@ -250,19 +271,64 @@ jobs:
       - run: flutter pub get
       - name: Build APK
         env:
-          BRAND_NAME: ${{ inputs.brand_name || 'DAR' }}
-          ADMIN: ${{ inputs.admin || 'false' }}
-          APP_ID: ${{ inputs.app_id || 'app' }}
+          BRAND_NAME: ${{ matrix.brand_name }}
+          ADMIN: ${{ matrix.admin }}
+          APP_ID: ${{ matrix.app_id }}
         run: |
           if [ "$ADMIN" = "true" ]; then TENANT=""; else TENANT=$(echo "$APP_ID" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9'); fi
           flutter build apk --release --obfuscate --split-debug-info=build/symbols --build-number=${{ github.run_number }} --build-name=1.0.${{ github.run_number }} --dart-define=BUILD=${{ github.run_number }} --dart-define=BRAND_NAME="$BRAND_NAME" --dart-define=ADMIN=$ADMIN --dart-define=TENANT_ID=$TENANT
 
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          REL_REPO: ${{ secrets.RELEASES_REPO }}
+          APP_ID: ${{ matrix.app_id }}
+          BRAND: ${{ matrix.brand_name }}
+        run: |
+          if [ -z "$GH_TOKEN" ] || [ -z "$REL_REPO" ]; then echo "::notice::تخطي النشر التلقائي: أضف RELEASES_TOKEN و RELEASES_REPO"; exit 0; fi
+          ID=$(echo "$APP_ID" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9')
+          cp build/app/outputs/flutter-apk/app-release.apk "$ID.apk"
+          gh release view "$ID" --repo "$REL_REPO" >/dev/null 2>&1 || gh release create "$ID" --repo "$REL_REPO" --title "$ID" --notes "تطبيق $BRAND"
+          gh release upload "$ID" "$ID.apk" --repo "$REL_REPO" --clobber
+          echo "APK_URL=https://github.com/$REL_REPO/releases/download/$ID/$ID.apk" >> "$GITHUB_ENV"
+
+      - name: Notify the store app
+        if: ${{ matrix.admin != 'true' }}
+        env:
+          APP_ID: ${{ matrix.app_id }}
+          RUN_NUMBER: ${{ github.run_number }}
+          SUPER_EMAIL: ${{ secrets.SUPER_EMAIL }}
+          SUPER_PASSWORD: ${{ secrets.SUPER_PASSWORD }}
+        run: |
+          if [ -z "$SUPER_EMAIL" ] || [ -z "$SUPER_PASSWORD" ]; then echo "::notice::تخطي إشعار التحديث: أضف SUPER_EMAIL و SUPER_PASSWORD"; exit 0; fi
+          python3 - <<'PY'
+          import os, json, re, urllib.request, datetime
+          cfg = open('lib/cloud_config.dart', encoding='utf-8').read()
+          key = re.search(r"kFbApiKey\s*=\s*'([^']+)'", cfg).group(1)
+          db = re.search(r"kFbDbUrl\s*=\s*'([^']+)'", cfg).group(1).rstrip('/')
+          req = urllib.request.Request('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + key,
+                                       data=json.dumps({'email': os.environ['SUPER_EMAIL'], 'password': os.environ['SUPER_PASSWORD'], 'returnSecureToken': True}).encode(),
+                                       headers={'Content-Type': 'application/json'})
+          tok = json.loads(urllib.request.urlopen(req, timeout=30).read().decode())['idToken']
+          tid = re.sub(r'[^a-z0-9]', '', os.environ['APP_ID'].lower())
+          now = datetime.datetime.utcnow().isoformat() + 'Z'
+          body = {'apkBuild': int(os.environ['RUN_NUMBER']), 'apkAt': now}
+          if os.environ.get('APK_URL'):
+              body['apkUrl'] = os.environ['APK_URL']
+          def patch(path, data):
+              r = urllib.request.Request(db + '/' + path + '.json?auth=' + tok, data=json.dumps(data).encode(), method='PATCH', headers={'Content-Type': 'application/json'})
+              urllib.request.urlopen(r, timeout=30).read()
+          patch('tenants/' + tid, body)
+          patch('tenantsAdmin/' + tid, {'lastBuild': now})
+          print('store notified:', tid, body)
+          PY
+
       - uses: actions/upload-artifact@v4
         with:
-          name: dar-apk-${{ inputs.app_id || 'app' }}
+          name: dar-apk-${{ matrix.app_id }}
           path: build/app/outputs/flutter-apk/app-release.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: dar-symbols-${{ inputs.app_id || 'app' }}-${{ github.run_number }}
+          name: dar-symbols-${{ matrix.app_id }}-${{ github.run_number }}
           path: build/symbols
