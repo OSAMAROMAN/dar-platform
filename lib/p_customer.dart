@@ -9,7 +9,7 @@ class ShopStore extends ChangeNotifier {
   bool loading = false;
   String? error;
   final Map<int, double> cart = {};
-  final Map<int, String> notes = {};
+  final Map<int, String> itemNotes = {};
   final Map<String, Uint8List?> imgs = {};
   final Set<String> _imgBusy = {};
   List<Map<String, dynamic>> orders = [];
@@ -56,16 +56,16 @@ class ShopStore extends ChangeNotifier {
       cart[id] = nx;
     } else {
       cart.remove(id);
-      notes.remove(id);
+      itemNotes.remove(id);
     }
     notifyListeners();
   }
 
   void setNote(int id, String t) {
     if (t.trim().isEmpty) {
-      notes.remove(id);
+      itemNotes.remove(id);
     } else {
-      notes[id] = t.trim();
+      itemNotes[id] = t.trim();
     }
     notifyListeners();
   }
@@ -73,7 +73,7 @@ class ShopStore extends ChangeNotifier {
   /// يعيد أصناف طلب سابق إلى السلة (المتوفر منها فقط) ويعيد عددها
   int reorder(List<Map<String, dynamic>> lines) {
     cart.clear();
-    notes.clear();
+    itemNotes.clear();
     var n = 0;
     for (final l in lines) {
       final id = _d(l['pid']).toInt();
@@ -88,7 +88,7 @@ class ShopStore extends ChangeNotifier {
 
   void clearCart() {
     cart.clear();
-    notes.clear();
+    itemNotes.clear();
     notifyListeners();
   }
 
@@ -205,7 +205,7 @@ class ShopStore extends ChangeNotifier {
         if (loc != null) 'lng': loc.lng,
       },
       'items': [
-        for (final l in ls) {'pid': _d(l.$1['id']).toInt(), 'qty': l.$2, 'name': '${l.$1['name']}', 'price': _d(l.$1['price']), 'unit': '${l.$1['unit'] ?? 'piece'}', if ((notes[_d(l.$1['id']).toInt()] ?? '').isNotEmpty) 'note': notes[_d(l.$1['id']).toInt()]}
+        for (final l in ls) {'pid': _d(l.$1['id']).toInt(), 'qty': l.$2, 'name': '${l.$1['name']}', 'price': _d(l.$1['price']), 'unit': '${l.$1['unit'] ?? 'piece'}', if ((itemNotes[_d(l.$1['id']).toInt()] ?? '').isNotEmpty) 'note': itemNotes[_d(l.$1['id']).toInt()]}
       ],
       'payment': {
         'id': '${pay['id']}',
@@ -225,11 +225,11 @@ class ShopStore extends ChangeNotifier {
       'lines': [for (final l in ls) {'pid': _d(l.$1['id']).toInt(), 'qty': l.$2}],
       'created': body['createdAt'],
       'total': sub + fee,
-      'items': ls.map((l) => '${l.$1['name']}${(notes[_d(l.$1['id']).toInt()] ?? '').isEmpty ? '' : ' (${notes[_d(l.$1['id']).toInt()]})'} × ${qtyLabelOf(l.$1, l.$2)}').join('، '),
+      'items': ls.map((l) => '${l.$1['name']}${(itemNotes[_d(l.$1['id']).toInt()] ?? '').isEmpty ? '' : ' (${itemNotes[_d(l.$1['id']).toInt()]})'} × ${qtyLabelOf(l.$1, l.$2)}').join('، '),
     });
     await _saveLocal();
     cart.clear();
-    notes.clear();
+    itemNotes.clear();
     notifyListeners();
     refreshOrders();
     return null;
@@ -590,7 +590,7 @@ class _CartTabState extends State<_CartTab> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('${l.$1['name']}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
-                if ((shop.notes[_d(l.$1['id']).toInt()] ?? '').isNotEmpty) Text('ملاحظة: ${shop.notes[_d(l.$1['id']).toInt()]}', style: const TextStyle(color: C.orange, fontSize: 11, fontWeight: FontWeight.w700)),
+                if ((shop.itemNotes[_d(l.$1['id']).toInt()] ?? '').isNotEmpty) Text('ملاحظة: ${shop.itemNotes[_d(l.$1['id']).toInt()]}', style: const TextStyle(color: C.orange, fontSize: 11, fontWeight: FontWeight.w700)),
                 Text(money(shop.lineTotal(l.$1, l.$2)), style: const TextStyle(color: C.g2, fontWeight: FontWeight.w900)),
               ]),
             ),
@@ -598,7 +598,7 @@ class _CartTabState extends State<_CartTab> {
               tooltip: 'ملاحظة على الصنف',
               onPressed: () async {
                 final id = _d(l.$1['id']).toInt();
-                final tc = TextEditingController(text: shop.notes[id] ?? '');
+                final tc = TextEditingController(text: shop.itemNotes[id] ?? '');
                 final ok = await showDialog<bool>(
                   context: context,
                   builder: (ctx) => AlertDialog(
@@ -613,7 +613,7 @@ class _CartTabState extends State<_CartTab> {
                 );
                 if (ok == true) shop.setNote(id, tc.text);
               },
-              icon: Icon(Icons.edit_note_rounded, color: (shop.notes[_d(l.$1['id']).toInt()] ?? '').isEmpty ? C.muted : C.orange),
+              icon: Icon(Icons.edit_note_rounded, color: (shop.itemNotes[_d(l.$1['id']).toInt()] ?? '').isEmpty ? C.muted : C.orange),
             ),
             IconButton(onPressed: () => shop.change(l.$1, -1), icon: const Icon(Icons.remove_circle_outline)),
             SizedBox(width: 44, child: Text(shop.qtyLabelOf(l.$1, l.$2), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w900))),
