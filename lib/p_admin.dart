@@ -146,6 +146,17 @@ class _AdminHomeState extends State<AdminHome> {
     );
   }
 
+  Future<void> _rolloutAll() async {
+    final n = tenants.values.where((t) => t is Map && t['status'] == 'active').length;
+    if (n == 0) return toast(context, 'لا يوجد عملاء نشطون');
+    if (!await confirmDialog(context, 'سيُبنى تطبيق $n متجر دفعة واحدة على GitHub (نحو 10 إلى 25 دقيقة)، ثم يصل مستخدميهم إشعار تحديث تلقائياً عند اكتمال كل تطبيق. متابعة؟', yes: 'ابدأ')) return;
+    final err = await githubDispatch({'brand_name': 'DAR', 'app_id': 'ALL', 'admin': 'false', 'primary': '1B4D3E', 'secondary': 'D4AF37'});
+    if (!mounted) return;
+    if (err != null) return toast(context, err);
+    cloud.audit('build_all', 'كل المتاجر', '$n متجر');
+    await showSheet(context, (_) => _RolloutSheet(count: n));
+  }
+
   Widget _tenantsTab() {
     final l = list;
     final nowMs = cloud.trustedNowMs;
@@ -186,6 +197,8 @@ class _AdminHomeState extends State<AdminHome> {
             StatTile('إيراد هذا الشهر', qtyText(revenue), Icons.payments_rounded, C.gold),
           ],
         ),
+        const SizedBox(height: 12),
+        LuxButton('تحديث كل المتاجر الآن', Icons.system_update_alt_rounded, _rolloutAll),
         if (renew.isNotEmpty) ...[
           const SizedBox(height: 14),
           PageHead('تحتاج متابعة (${renew.length})'),
@@ -1222,6 +1235,7 @@ class _AuditTabState extends State<AuditTab> {
     'plan_delete': 'حذف باقة',
     'announce': 'إرسال رسالة',
     'build': 'بناء تطبيق',
+    'build_all': 'تحديث كل المتاجر',
     'logo': 'تغيير شعار',
     'currency': 'تغيير عملة',
     'apk_url': 'رابط التحديث',
@@ -1527,6 +1541,74 @@ class _BuildSheetState extends State<BuildSheet> {
           ]),
         ),
       ],
+      const SizedBox(height: 8),
+    ]);
+  }
+}
+
+
+class _RolloutSheet extends StatefulWidget {
+  final int count;
+  const _RolloutSheet({required this.count});
+  @override
+  State<_RolloutSheet> createState() => _RolloutSheetState();
+}
+
+class _RolloutSheetState extends State<_RolloutSheet> {
+  Map<String, dynamic>? run;
+  String? msg;
+  bool loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.delayed(const Duration(seconds: 6), _refresh);
+  }
+
+  Future<void> _refresh() async {
+    setState(() => loading = true);
+    final (err, r) = await githubLatestRun();
+    if (!mounted) return;
+    setState(() {
+      loading = false;
+      run = r;
+      msg = r == null ? err : null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text('تحديث ${widget.count} متجر', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+      const SizedBox(height: 8),
+      const Text('بدأ البناء على GitHub: تُبنى التطبيقات بالتوازي (5 في وقت واحد). عند اكتمال كل تطبيق يُرفع ويُنشر رابطه، ويظهر لمستخدمي ذلك المتجر إشعار "تحديث متاح" تلقائياً.', style: TextStyle(color: C.muted, fontSize: 12.5, height: 1.7)),
+      const SizedBox(height: 12),
+      if (loading) const Center(child: Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator())),
+      if (msg != null) Text(msg!, style: const TextStyle(color: C.red, fontWeight: FontWeight.w800, fontSize: 12.5)),
+      if (run != null)
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: C.tint, borderRadius: BorderRadius.circular(14)),
+          child: Text('العملية #${run!['run_number']} — ${run!['status']}${run!['conclusion'] == null ? '' : ' / ${run!['conclusion']}'}', style: const TextStyle(fontWeight: FontWeight.w800)),
+        ),
+      const SizedBox(height: 10),
+      Row(children: [
+        Expanded(child: OutlinedButton.icon(onPressed: _refresh, icon: const Icon(Icons.refresh_rounded, size: 18), label: const Text('تحديث الحالة'))),
+        const SizedBox(width: 8),
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: run == null
+                ? null
+                : () async {
+                    try {
+                      await launchUrl(Uri.parse('${run!['html_url']}'), mode: LaunchMode.externalApplication);
+                    } catch (_) {}
+                  },
+            icon: const Icon(Icons.open_in_new_rounded, size: 18),
+            label: const Text('فتح الصفحة'),
+          ),
+        ),
+      ]),
       const SizedBox(height: 8),
     ]);
   }

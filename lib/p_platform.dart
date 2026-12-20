@@ -346,7 +346,8 @@ class _TenantGateState extends State<TenantGate> {
           return LockedScreen(state: st, busy: loading, onRetry: _check);
         }
         final meta = cloud.updateInfo ?? {};
-        final latest = (meta['latestBuild'] as num?)?.toInt() ?? 0;
+        // أحدث إصدار: الأعلى بين الإعداد العام وما بُني لهذا المتجر تحديداً
+        final latest = max((meta['latestBuild'] as num?)?.toInt() ?? 0, (cloud.tenant?['apkBuild'] as num?)?.toInt() ?? 0);
         final minB = (meta['minBuild'] as num?)?.toInt() ?? 0;
         if (kBuild > 0 && minB > kBuild) {
           return Scaffold(
