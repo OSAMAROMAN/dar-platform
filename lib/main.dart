@@ -1156,7 +1156,7 @@ ThemeData buildTheme() {
     progressIndicatorTheme: ProgressIndicatorThemeData(color: C.accent),
     pageTransitionsTheme: const PageTransitionsTheme(builders: {
       TargetPlatform.android: FadeUpwardsPageTransitionsBuilder(),
-      TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+      TargetPlatform.iOS: ZoomPageTransitionsBuilder(),
     }),
     appBarTheme: AppBarTheme(
       backgroundColor: dark ? C.darker : C.g,
