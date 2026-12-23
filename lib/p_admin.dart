@@ -67,6 +67,7 @@ class AdminHome extends StatefulWidget {
 class _AdminHomeState extends State<AdminHome> {
   int tab = 0;
   bool loading = true, failed = false;
+  String tq = '', tf = 'all';
   Map<String, dynamic> tenants = {}, plans = {}, info = {}, adminDocs = {}, usage = {};
 
   @override
@@ -114,7 +115,7 @@ class _AdminHomeState extends State<AdminHome> {
         actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh_rounded))],
       ),
       body: loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const SkeletonList()
           : failed
               ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
                   const Empty('تعذّر تحميل البيانات. تحقق من الاتصال وقواعد قاعدة البيانات.', icon: Icons.cloud_off_rounded),
@@ -205,8 +206,27 @@ class _AdminHomeState extends State<AdminHome> {
           for (final e in renew) _renewRow(e.key, e.value, nowMs),
         ],
         const SizedBox(height: 14),
+        TextField(onChanged: (v) => setState(() => tq = v), decoration: const InputDecoration(hintText: 'بحث باسم المشروع أو المالك أو الهاتف', prefixIcon: Icon(Icons.search_rounded))),
+        SizedBox(
+          height: 52,
+          child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(vertical: 8), children: [
+            for (final f in const [('all', 'الكل'), ('ok', 'نشط'), ('soon', 'ينتهي قريباً'), ('dead', 'منتهٍ / موقوف')])
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 8),
+                child: ChoiceChip(label: Text(f.$2), selected: tf == f.$1, selectedColor: C.accent, showCheckmark: false, labelStyle: TextStyle(color: tf == f.$1 ? Colors.white : C.text, fontWeight: FontWeight.w800, fontSize: 12.5), onSelected: (_) => setState(() => tf = f.$1)),
+              ),
+          ]),
+        ),
         if (l.isEmpty) const Empty('لا يوجد عملاء بعد. اضغط "عميل جديد".', icon: Icons.storefront_outlined),
-        for (final e in l) _tenantCard(e.key, e.value),
+        for (final e in l.where((e) {
+          final st = tenantState(e.value);
+          final ex = (e.value['expiresAt'] as num?)?.toInt() ?? 0;
+          final left = ex == 0 ? 999 : ((ex - nowMs) / 86400000).ceil();
+          final okq = tq.trim().isEmpty || '${e.value['name']} ${e.value['ownerName']} ${e.value['phone']}'.toLowerCase().contains(tq.trim().toLowerCase());
+          final okf = tf == 'all' || (tf == 'ok' && st == 'ok') || (tf == 'soon' && st != 'suspended' && left <= 7) || (tf == 'dead' && st != 'ok');
+          return okq && okf;
+        }))
+          Appear(child: _tenantCard(e.key, e.value)),
       ]),
     );
   }
@@ -222,7 +242,7 @@ class _AdminHomeState extends State<AdminHome> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('${t['name']}', style: const TextStyle(fontWeight: FontWeight.w900)),
             Text(left < 0 ? 'منتهٍ منذ ${-left} يوم' : (left == 0 ? 'ينتهي اليوم' : 'ينتهي بعد $left يوم'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: left <= 0 ? C.red : C.orange)),
-            if (last != null) Text('آخر تذكير: ${dateText(last)}', style: const TextStyle(fontSize: 11, color: C.muted)),
+            if (last != null) Text('آخر تذكير: ${dateText(last)}', style: TextStyle(fontSize: 11, color: C.muted)),
           ]),
         ),
         FilledButton.icon(
@@ -265,8 +285,10 @@ class _AdminHomeState extends State<AdminHome> {
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('${t['name'] ?? tid}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
-            Text('${t['ownerName'] ?? ''} • ${t['plan']?['name'] ?? 'بدون باقة'}${u.isEmpty ? '' : ' • طلبات الشهر: ${u['ordersMonth'] ?? 0}'}', style: const TextStyle(color: C.muted, fontSize: 11.5)),
+            Text('${t['ownerName'] ?? ''} • ${t['plan']?['name'] ?? 'بدون باقة'}${u.isEmpty ? '' : ' • طلبات الشهر: ${u['ordersMonth'] ?? 0}'}', style: TextStyle(color: C.muted, fontSize: 11.5)),
             if (ex != null) Text('ينتهي ${dayKey(DateTime.fromMillisecondsSinceEpoch(ex))}${left == null ? '' : left >= 0 ? ' (بعد $left يوم)' : ' (منذ ${-left} يوم)'}', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: (left ?? 99) <= 7 ? C.orange : C.muted)),
+            if (ex != null && left != null)
+              Padding(padding: const EdgeInsets.only(top: 6), child: ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: (left / 30).clamp(0.0, 1.0), minHeight: 5, color: left <= 3 ? C.red : (left <= 7 ? C.orange : C.accent), backgroundColor: C.line))),
           ]),
         ),
         Badge2(label, col),
@@ -303,14 +325,14 @@ class _AdminHomeState extends State<AdminHome> {
                 Text(
                     'كباتن: ${(e.value['maxCaptains'] ?? 0) == 0 ? 'غير محدود' : e.value['maxCaptains']} • أصناف: ${(e.value['maxItems'] ?? 0) == 0 ? 'غير محدود' : e.value['maxItems']} • طلبات شهرياً: ${(e.value['maxOrders'] ?? 0) == 0 ? 'غير محدود' : e.value['maxOrders']}\n'
                     '${e.value['web'] == true ? '✓' : '✗'} قائمة إلكترونية   ${e.value['captainApp'] == true ? '✓' : '✗'} تطبيق الكابتن',
-                    style: const TextStyle(color: C.muted, fontSize: 11.5, height: 1.6)),
+                    style: TextStyle(color: C.muted, fontSize: 11.5, height: 1.6)),
               ]),
             ),
-            const Icon(Icons.edit_outlined, size: 18, color: C.muted),
+            Icon(Icons.edit_outlined, size: 18, color: C.muted),
           ]),
         ),
       const SizedBox(height: 6),
-      const Text('تعديل باقة لا يغيّر العملاء الحاليين؛ لتطبيقها على عميل غيّر باقته من صفحته.', style: TextStyle(color: C.muted, fontSize: 11.5)),
+      Text('تعديل باقة لا يغيّر العملاء الحاليين؛ لتطبيقها على عميل غيّر باقته من صفحته.', style: TextStyle(color: C.muted, fontSize: 11.5)),
     ]);
   }
 
@@ -321,6 +343,8 @@ class _AdminHomeState extends State<AdminHome> {
 
   Widget _platformTab() {
     return ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 100), children: [
+      const PageHead('المظهر'),
+      const LuxCard(child: ThemeModeCard()),
       const PageHead('بيانات الدعم'),
       _InfoCard(info: info, onSaved: _load),
       const PageHead('الشروط وسياسة الخصوصية'),
@@ -555,7 +579,7 @@ class _NewTenantPageState extends State<NewTenantPage> {
                   const SizedBox(width: 8),
                   IconButton.filledTonal(onPressed: () => setState(() => pw.text = genPassword(login.text)), icon: const Icon(Icons.casino_rounded), tooltip: 'توليد'),
                 ]),
-                const Text('يُجبر المالك على تغيير كلمة المرور عند أول دخول.', style: TextStyle(color: C.muted, fontSize: 11.5)),
+                Text('يُجبر المالك على تغيير كلمة المرور عند أول دخول.', style: TextStyle(color: C.muted, fontSize: 11.5)),
               ])),
               const PageHead('الاشتراك'),
               LuxCard(child: Column(children: [
@@ -651,9 +675,9 @@ class CredentialsPage extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('بيانات بناء التطبيق', style: TextStyle(fontWeight: FontWeight.w900)),
                 const SizedBox(height: 6),
-                SelectableText('app_id: $tid\nbrand_name: $tenantName\nالألوان (primary / secondary): $brand\nadmin: false', style: const TextStyle(fontSize: 12.5, height: 1.8, color: C.muted)),
+                SelectableText('app_id: $tid\nbrand_name: $tenantName\nالألوان (primary / secondary): $brand\nadmin: false', style: TextStyle(fontSize: 12.5, height: 1.8, color: C.muted)),
                 const SizedBox(height: 6),
-                const Text('استخدمها في Run workflow لبناء تطبيق هذا العميل (ألوان الأيقونة تُؤخذ من primary و secondary).', style: TextStyle(fontSize: 11.5, color: C.muted)),
+                Text('استخدمها في Run workflow لبناء تطبيق هذا العميل (ألوان الأيقونة تُؤخذ من primary و secondary).', style: TextStyle(fontSize: 11.5, color: C.muted)),
               ]),
             ),
           ]),
@@ -812,7 +836,7 @@ class _TenantPageState extends State<TenantPage> {
               Expanded(child: TextField(controller: c2, decoration: const InputDecoration(labelText: 'اللون الثانوي'))),
             ]),
             const SizedBox(height: 6),
-            const Text('الألوان والاسم تُطبَّق تلقائياً عند فتح التطبيق (خلال دقائق). أما أيقونة التطبيق واسمه تحت الأيقونة فيتغيران بإعادة بنائه.', style: TextStyle(fontSize: 11, color: C.muted)),
+            Text('الألوان والاسم تُطبَّق تلقائياً عند فتح التطبيق (خلال دقائق). أما أيقونة التطبيق واسمه تحت الأيقونة فيتغيران بإعادة بنائه.', style: TextStyle(fontSize: 11, color: C.muted)),
           ]),
         ),
         actions: [
@@ -878,7 +902,7 @@ class _TenantPageState extends State<TenantPage> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
         title: const Text('رابط تنزيل التطبيق'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('رابط آخر نسخة من تطبيق هذا العميل (Drive أو غيره). يفتحه المستخدمون من إشعار التحديث.', style: TextStyle(fontSize: 12, color: C.muted, height: 1.6)),
+          Text('رابط آخر نسخة من تطبيق هذا العميل (Drive أو غيره). يفتحه المستخدمون من إشعار التحديث.', style: TextStyle(fontSize: 12, color: C.muted, height: 1.6)),
           const SizedBox(height: 10),
           TextField(controller: c, keyboardType: TextInputType.url, decoration: const InputDecoration(hintText: 'https://...')),
         ]),
@@ -1054,7 +1078,7 @@ class _TenantPageState extends State<TenantPage> {
         ]),
         const SizedBox(height: 8),
         Text('المالك: ${tt['ownerName'] ?? ''} • ${tt['phone'] ?? ''}', style: const TextStyle(fontSize: 12.5)),
-        Text('الدخول: ${a['login'] ?? ''}', style: const TextStyle(fontSize: 12.5, color: C.muted)),
+        Text('الدخول: ${a['login'] ?? ''}', style: TextStyle(fontSize: 12.5, color: C.muted)),
         Text('الباقة: ${tt['plan']?['name'] ?? '—'}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
         if (ex != null) Text('ينتهي: ${dayKey(DateTime.fromMillisecondsSinceEpoch(ex))}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: col)),
         const SizedBox(height: 6),
@@ -1063,9 +1087,9 @@ class _TenantPageState extends State<TenantPage> {
           const SizedBox(width: 4),
           Container(width: 22, height: 22, decoration: BoxDecoration(color: parseHex('${br['secondary'] ?? ''}') ?? C.gold, borderRadius: BorderRadius.circular(6))),
           const SizedBox(width: 8),
-          Expanded(child: SelectableText('معرّف: ${widget.tid}   ${br['primary'] ?? ''}/${br['secondary'] ?? ''}', style: const TextStyle(fontSize: 11, color: C.muted))),
+          Expanded(child: SelectableText('معرّف: ${widget.tid}   ${br['primary'] ?? ''}/${br['secondary'] ?? ''}', style: TextStyle(fontSize: 11, color: C.muted))),
         ]),
-        if ('${a['notes'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text('ملاحظات: ${a['notes']}', style: const TextStyle(fontSize: 11.5, color: C.muted))),
+        if ('${a['notes'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text('ملاحظات: ${a['notes']}', style: TextStyle(fontSize: 11.5, color: C.muted))),
       ]),
     );
   }
@@ -1083,7 +1107,7 @@ class _TenantPageState extends State<TenantPage> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('${p['months']} شهر', style: const TextStyle(fontWeight: FontWeight.w800)),
-                Text('${DateTime.tryParse('${p['at']}') == null ? '' : dateText(DateTime.parse('${p['at']}'))}${'${p['note'] ?? ''}'.isEmpty ? '' : ' • ${p['note']}'}', style: const TextStyle(color: C.muted, fontSize: 11)),
+                Text('${DateTime.tryParse('${p['at']}') == null ? '' : dateText(DateTime.parse('${p['at']}'))}${'${p['note'] ?? ''}'.isEmpty ? '' : ' • ${p['note']}'}', style: TextStyle(color: C.muted, fontSize: 11)),
               ]),
             ),
             Text(qtyText(_d(p['amount'])), style: const TextStyle(fontWeight: FontWeight.w900, color: C.g2)),
@@ -1175,7 +1199,7 @@ class UsageCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (usage.isEmpty) {
-      return const LuxCard(child: Text('الاستهلاك: لم يُرسل تطبيق العميل بياناته بعد (تصل بعد أول تشغيل).', style: TextStyle(color: C.muted, fontSize: 12)));
+      return LuxCard(child: Text('الاستهلاك: لم يُرسل تطبيق العميل بياناته بعد (تصل بعد أول تشغيل).', style: TextStyle(color: C.muted, fontSize: 12)));
     }
     final seen = usage['seen'] is num ? DateTime.fromMillisecondsSinceEpoch((usage['seen'] as num).toInt()) : null;
     final total = _d(usage['backupBytes']) + _d(usage['menuBytes']);
@@ -1194,7 +1218,7 @@ class UsageCard extends StatelessWidget {
         row('رقم بناء التطبيق', '${usage['build'] ?? 0}'),
         if (seen != null) row('آخر نشاط', dateText(seen)),
         const SizedBox(height: 4),
-        const Text('التخزين تقديري. تكلفة Firebase الفعلية ترى تفاصيلها من صفحة Usage في مشروعك.', style: TextStyle(fontSize: 10.5, color: C.muted)),
+        Text('التخزين تقديري. تكلفة Firebase الفعلية ترى تفاصيلها من صفحة Usage في مشروعك.', style: TextStyle(fontSize: 10.5, color: C.muted)),
       ]),
     );
   }
@@ -1259,8 +1283,8 @@ class _AuditTabState extends State<AuditTab> {
               Row(children: [
                 Expanded(child: Text('${_names['${e['action']}'] ?? e['action']} — ${e['target'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5))),
               ]),
-              if ('${e['detail'] ?? ''}'.isNotEmpty) Text('${e['detail']}', style: const TextStyle(fontSize: 12, color: C.muted)),
-              Text('${e['by'] ?? ''} • ${e['at'] is num ? dateText(DateTime.fromMillisecondsSinceEpoch((e['at'] as num).toInt())) : ''}', style: const TextStyle(fontSize: 10.5, color: C.muted)),
+              if ('${e['detail'] ?? ''}'.isNotEmpty) Text('${e['detail']}', style: TextStyle(fontSize: 12, color: C.muted)),
+              Text('${e['by'] ?? ''} • ${e['at'] is num ? dateText(DateTime.fromMillisecondsSinceEpoch((e['at'] as num).toInt())) : ''}', style: TextStyle(fontSize: 10.5, color: C.muted)),
             ]),
           ),
       ]),
@@ -1285,7 +1309,7 @@ class _InfoCardState extends State<_InfoCard> {
   Widget build(BuildContext context) {
     return LuxCard(
       child: Column(children: [
-        const Text('تظهر لعملائك عند انتهاء الاشتراك وللتجديد.', style: TextStyle(color: C.muted, fontSize: 12)),
+        Text('تظهر لعملائك عند انتهاء الاشتراك وللتجديد.', style: TextStyle(color: C.muted, fontSize: 12)),
         const SizedBox(height: 8),
         inp('اسمك / اسم شركتك', nm),
         inp('رقم الدعم والتجديد (مع رمز الدولة)', phone, type: TextInputType.phone),
@@ -1320,7 +1344,7 @@ class _AnnounceCardState extends State<_AnnounceCard> {
     final names = {for (final e in widget.tenants.entries) if (e.value is Map) e.key: '${(e.value as Map)['name'] ?? e.key}'};
     return LuxCard(
       child: Column(children: [
-        const Text('تظهر للمالك والكابتن عند فتح التطبيق مرة واحدة.', style: TextStyle(color: C.muted, fontSize: 12)),
+        Text('تظهر للمالك والكابتن عند فتح التطبيق مرة واحدة.', style: TextStyle(color: C.muted, fontSize: 12)),
         const SizedBox(height: 8),
         DropdownButtonFormField<String>(
           value: names.containsKey(target) || target == 'all' ? target : 'all',
@@ -1388,7 +1412,7 @@ class _UpdateCardState extends State<_UpdateCard> {
   Widget build(BuildContext context) {
     return LuxCard(
       child: Column(children: [
-        const Text('رقم الإصدار هو رقم عملية البناء في GitHub (Run number). من يملك رقماً أقل يرى إشعار تحديث، ومن هو دون "الحد الأدنى" يُمنع حتى يحدّث.', style: TextStyle(color: C.muted, fontSize: 12, height: 1.6)),
+        Text('رقم الإصدار هو رقم عملية البناء في GitHub (Run number). من يملك رقماً أقل يرى إشعار تحديث، ومن هو دون "الحد الأدنى" يُمنع حتى يحدّث.', style: TextStyle(color: C.muted, fontSize: 12, height: 1.6)),
         const SizedBox(height: 8),
         Row(children: [
           Expanded(child: inp('أحدث إصدار', latest, type: TextInputType.number)),
@@ -1438,7 +1462,7 @@ class _GitHubCardState extends State<_GitHubCard> {
   Widget build(BuildContext context) {
     return LuxCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Text('يتيح لك بناء تطبيق أي عميل بضغطة من لوحتك. أنشئ رمزاً في GitHub (Settings ← Developer settings ← Fine-grained tokens) بصلاحية Actions: Read and write على مستودع المنصة. يُحفظ على هذا الجهاز فقط.',
+        Text('يتيح لك بناء تطبيق أي عميل بضغطة من لوحتك. أنشئ رمزاً في GitHub (Settings ← Developer settings ← Fine-grained tokens) بصلاحية Actions: Read and write على مستودع المنصة. يُحفظ على هذا الجهاز فقط.',
             style: TextStyle(color: C.muted, fontSize: 12, height: 1.6)),
         const SizedBox(height: 8),
         inp('المستودع (مثال: osamaroman/dar-platform)', repo),
@@ -1496,7 +1520,7 @@ class _BuildSheetState extends State<BuildSheet> {
         child: Text('الاسم: ${t['name']}\nالمعرّف: ${widget.tid}\nالألوان: $p / $s2\nالشعار: ${hasLogo ? 'موجود ✓' : 'غير مرفوع (تُستخدم أيقونة افتراضية)'}', style: const TextStyle(height: 1.8, fontSize: 13)),
       ),
       const SizedBox(height: 10),
-      const Text('يُبنى على GitHub ويستغرق نحو 6 إلى 10 دقائق، ثم تنزّل الـ APK من صفحة العملية وتسلّمه للعميل.', style: TextStyle(color: C.muted, fontSize: 12, height: 1.6)),
+      Text('يُبنى على GitHub ويستغرق نحو 6 إلى 10 دقائق، ثم تنزّل الـ APK من صفحة العملية وتسلّمه للعميل.', style: TextStyle(color: C.muted, fontSize: 12, height: 1.6)),
       const SizedBox(height: 10),
       LuxButton(busy ? 'جاري الإرسال...' : 'ابدأ البناء الآن', Icons.rocket_launch_rounded, busy
           ? null
@@ -1581,7 +1605,7 @@ class _RolloutSheetState extends State<_RolloutSheet> {
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('تحديث ${widget.count} متجر', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
       const SizedBox(height: 8),
-      const Text('بدأ البناء على GitHub: تُبنى التطبيقات بالتوازي (5 في وقت واحد). عند اكتمال كل تطبيق يُرفع ويُنشر رابطه، ويظهر لمستخدمي ذلك المتجر إشعار "تحديث متاح" تلقائياً.', style: TextStyle(color: C.muted, fontSize: 12.5, height: 1.7)),
+      Text('بدأ البناء على GitHub: تُبنى التطبيقات بالتوازي (5 في وقت واحد). عند اكتمال كل تطبيق يُرفع ويُنشر رابطه، ويظهر لمستخدمي ذلك المتجر إشعار "تحديث متاح" تلقائياً.', style: TextStyle(color: C.muted, fontSize: 12.5, height: 1.7)),
       const SizedBox(height: 12),
       if (loading) const Center(child: Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator())),
       if (msg != null) Text(msg!, style: const TextStyle(color: C.red, fontWeight: FontWeight.w800, fontSize: 12.5)),

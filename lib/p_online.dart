@@ -82,7 +82,7 @@ class _OnlineSettingsPageState extends State<OnlineSettingsPage> {
             const PageHead('رابط تنزيل التطبيق للعملاء'),
             LuxCard(
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                const Text('عملاؤك ينزّلون تطبيقك، وينشئون حساباً بأنفسهم، ثم يطلبون من قائمتك. ضع هنا رابط تنزيل التطبيق (متجر التطبيقات أو Google Drive أو أي رابط)، ويُنشأ لك رمز QR للمشاركة.',
+                Text('عملاؤك ينزّلون تطبيقك، وينشئون حساباً بأنفسهم، ثم يطلبون من قائمتك. ضع هنا رابط تنزيل التطبيق (متجر التطبيقات أو Google Drive أو أي رابط)، ويُنشأ لك رمز QR للمشاركة.',
                     style: TextStyle(color: C.muted, fontSize: 12, height: 1.6)),
                 const SizedBox(height: 10),
                 TextField(controller: url, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'رابط تنزيل التطبيق', hintText: 'https://...')),
@@ -100,9 +100,9 @@ class _OnlineSettingsPageState extends State<OnlineSettingsPage> {
                         padding: const EdgeInsets.all(18),
                         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
                         child: Column(mainAxisSize: MainAxisSize.min, children: [
-                          Text(cfg.storeName, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: C.g)),
+                          Text(cfg.storeName, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: CL.text)),
                           const SizedBox(height: 2),
-                          const Text('امسح الرمز لتنزيل التطبيق والطلب', style: TextStyle(color: C.muted, fontWeight: FontWeight.w700, fontSize: 12)),
+                          Text('امسح الرمز لتنزيل التطبيق والطلب', style: TextStyle(color: CL.muted, fontWeight: FontWeight.w700, fontSize: 12)),
                           const SizedBox(height: 10),
                           QrImageView(data: link, version: QrVersions.auto, size: 220, backgroundColor: Colors.white),
                         ]),
@@ -133,7 +133,7 @@ class _OnlineSettingsPageState extends State<OnlineSettingsPage> {
             const PageHead('الكوبونات والعروض'),
             LuxCard(
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Text('${cfg.coupons.where((c) => c['active'] != false).length} كوبون فعّال. يُدخل العميل الكود في سلته ويُحتسب الخصم عند قبولك للطلب.', style: const TextStyle(color: C.muted, fontSize: 12, height: 1.6)),
+                Text('${cfg.coupons.where((c) => c['active'] != false).length} كوبون فعّال. يُدخل العميل الكود في سلته ويُحتسب الخصم عند قبولك للطلب.', style: TextStyle(color: C.muted, fontSize: 12, height: 1.6)),
                 const SizedBox(height: 10),
                 LuxButton('إدارة الكوبونات', Icons.discount_rounded, () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CouponsPage()))),
               ]),
@@ -150,10 +150,10 @@ class _OnlineSettingsPageState extends State<OnlineSettingsPage> {
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text('${m['title']}', style: const TextStyle(fontWeight: FontWeight.w900)),
                       Text(m['kind'] == 'cod' ? 'يدفع للكابتن عند الاستلام' : 'تحويل/محفظة مسبق${m['needRef'] == true ? ' • يلزم رقم العملية' : ''}',
-                          style: const TextStyle(color: C.muted, fontSize: 11)),
+                          style: TextStyle(color: C.muted, fontSize: 11)),
                     ]),
                   ),
-                  const Icon(Icons.edit_outlined, size: 18, color: C.muted),
+                  Icon(Icons.edit_outlined, size: 18, color: C.muted),
                 ]),
               ),
             const SizedBox(height: 8),
@@ -170,9 +170,9 @@ class _OnlineSettingsPageState extends State<OnlineSettingsPage> {
               icon: const Icon(Icons.publish_rounded),
               label: Text(busy ? 'جاري النشر...' : 'نشر القائمة الآن'),
             ),
-            if (st.menuPublishedAt != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text('آخر نشر: ${dateText(st.menuPublishedAt!)}', textAlign: TextAlign.center, style: const TextStyle(color: C.muted, fontSize: 11))),
+            if (st.menuPublishedAt != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text('آخر نشر: ${dateText(st.menuPublishedAt!)}', textAlign: TextAlign.center, style: TextStyle(color: C.muted, fontSize: 11))),
             const SizedBox(height: 4),
-            const Text('تتحدث القائمة تلقائياً عند تغيير الأصناف أو الأسعار أو التوفر. الأصناف غير المتاحة أو الناقصة تظهر للعميل "غير متوفر".',
+            Text('تتحدث القائمة تلقائياً عند تغيير الأصناف أو الأسعار أو التوفر. الأصناف غير المتاحة أو الناقصة تظهر للعميل "غير متوفر".',
                 textAlign: TextAlign.center, style: TextStyle(color: C.muted, fontSize: 11, height: 1.6)),
           ]),
         ),
@@ -314,12 +314,12 @@ class _WebOrdersPageState extends State<WebOrdersPage> {
           Icon(Icons.person_rounded, color: C.g),
           const SizedBox(width: 6),
           Expanded(child: Text('${cm['name'] ?? '-'}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16))),
-          if (at != null) Text(dateText(at), style: const TextStyle(color: C.muted, fontSize: 11)),
+          if (at != null) Text(dateText(at), style: TextStyle(color: C.muted, fontSize: 11)),
         ]),
         const SizedBox(height: 4),
-        Text(phone, style: const TextStyle(color: C.muted, fontWeight: FontWeight.w700)),
+        Text(phone, style: TextStyle(color: C.muted, fontWeight: FontWeight.w700)),
         Text('${cm['address'] ?? ''}', style: const TextStyle(fontSize: 12.5)),
-        if ('${cm['notes'] ?? ''}'.isNotEmpty) Text('ملاحظات: ${cm['notes']}', style: const TextStyle(color: C.muted, fontSize: 12)),
+        if ('${cm['notes'] ?? ''}'.isNotEmpty) Text('ملاحظات: ${cm['notes']}', style: TextStyle(color: C.muted, fontSize: 12)),
         const SizedBox(height: 8),
         Container(
           width: double.infinity,
@@ -515,7 +515,7 @@ class CouponsPage extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 700),
           child: ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 100), children: [
-            const Text('يُدخل العميل الكود في سلته داخل التطبيق، ويُحتسب الخصم عند قبولك للطلب بعد التحقق من الصلاحية والحد الأدنى وعدد مرات الاستخدام.', style: TextStyle(color: C.muted, fontSize: 12, height: 1.6)),
+            Text('يُدخل العميل الكود في سلته داخل التطبيق، ويُحتسب الخصم عند قبولك للطلب بعد التحقق من الصلاحية والحد الأدنى وعدد مرات الاستخدام.', style: TextStyle(color: C.muted, fontSize: 12, height: 1.6)),
             const SizedBox(height: 10),
             if (l.isEmpty) const Empty('لا توجد كوبونات بعد', icon: Icons.discount_outlined),
             for (final c in l)
@@ -530,8 +530,8 @@ class CouponsPage extends StatelessWidget {
                           '${'${c['type']}' == 'pct' ? '${qtyText(_d(c['value']))}%' : money(_d(c['value']))} خصم'
                           '${_d(c['min']) > 0 ? ' • حد أدنى ${money(_d(c['min']))}' : ''}'
                           '${'${c['until'] ?? ''}'.isEmpty ? '' : ' • حتى ${c['until']}'}',
-                          style: const TextStyle(color: C.muted, fontSize: 11.5)),
-                      Text('استُخدم ${(c['used'] as num?)?.toInt() ?? 0}${((c['max'] as num?)?.toInt() ?? 0) > 0 ? ' من ${c['max']}' : ' مرة'}', style: const TextStyle(color: C.muted, fontSize: 11.5)),
+                          style: TextStyle(color: C.muted, fontSize: 11.5)),
+                      Text('استُخدم ${(c['used'] as num?)?.toInt() ?? 0}${((c['max'] as num?)?.toInt() ?? 0) > 0 ? ' من ${c['max']}' : ' مرة'}', style: TextStyle(color: C.muted, fontSize: 11.5)),
                     ]),
                   ),
                   Badge2(c['active'] == false ? 'متوقف' : 'فعّال', c['active'] == false ? C.muted : C.g2),

@@ -59,7 +59,7 @@ class _PlatformLoginState extends State<PlatformLogin> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
         title: const Text('استرجاع كلمة المرور'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('أدخل البريد الإلكتروني المسجّل لحسابك فيصلك رابط لتعيين كلمة مرور جديدة.\nإن كان دخولك برقم الهاتف أو باسم مستخدم بدون بريد فتواصل مع المتجر أو مزوّد الخدمة.',
+          Text('أدخل البريد الإلكتروني المسجّل لحسابك فيصلك رابط لتعيين كلمة مرور جديدة.\nإن كان دخولك برقم الهاتف أو باسم مستخدم بدون بريد فتواصل مع المتجر أو مزوّد الخدمة.',
               style: TextStyle(fontSize: 12, color: C.muted, height: 1.6)),
           const SizedBox(height: 10),
           TextField(controller: c, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'البريد الإلكتروني')),
@@ -85,7 +85,7 @@ class _PlatformLoginState extends State<PlatformLogin> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
         title: const Text('إنشاء مدير المنصة'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('يعمل مرة واحدة فقط لأول مدير. استخدم بريداً حقيقياً وكلمة مرور قوية.', style: TextStyle(fontSize: 12, color: C.muted)),
+          Text('يعمل مرة واحدة فقط لأول مدير. استخدم بريداً حقيقياً وكلمة مرور قوية.', style: TextStyle(fontSize: 12, color: C.muted)),
           const SizedBox(height: 10),
           TextField(controller: em, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'البريد')),
           const SizedBox(height: 10),
@@ -124,11 +124,16 @@ class _PlatformLoginState extends State<PlatformLogin> {
           Center(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(20),
-              child: Container(
+              child: Appear(
+                child: AnimatedSize(
+                duration: const Duration(milliseconds: 280),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: Container(
                 constraints: const BoxConstraints(maxWidth: 430),
                 padding: const EdgeInsets.all(26),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: C.card,
                   borderRadius: BorderRadius.circular(30),
                   boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 60, offset: Offset(0, 24))],
                 ),
@@ -144,7 +149,7 @@ class _PlatformLoginState extends State<PlatformLogin> {
                   ),
                   const SizedBox(height: 12),
                   Text(kBrandName, textAlign: TextAlign.center, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: C.g)),
-                  Text(kAdminBuild ? 'لوحة إدارة المنصة' : (canRegister ? 'مرحباً بك' : 'سجّل الدخول بحسابك'), style: const TextStyle(color: C.muted, fontWeight: FontWeight.w700, fontSize: 13)),
+                  Text(kAdminBuild ? 'لوحة إدارة المنصة' : (canRegister ? 'مرحباً بك' : 'سجّل الدخول بحسابك'), style: TextStyle(color: C.muted, fontWeight: FontWeight.w700, fontSize: 13)),
                   const SizedBox(height: 16),
                   if (canRegister) ...[
                     SegmentedButton<bool>(
@@ -197,9 +202,13 @@ class _PlatformLoginState extends State<PlatformLogin> {
                     const SizedBox(height: 8),
                     LuxButton(busy ? 'جاري الإنشاء...' : 'إنشاء حساب', Icons.person_add_alt_1, busy ? null : _register),
                     const SizedBox(height: 6),
-                    const Text('بعد إنشاء الحساب تطلب مباشرة من قائمة المتجر.', textAlign: TextAlign.center, style: TextStyle(color: C.muted, fontSize: 11.5)),
+                    Text('بعد إنشاء الحساب تطلب مباشرة من قائمة المتجر.', textAlign: TextAlign.center, style: TextStyle(color: C.muted, fontSize: 11.5)),
                   ],
+                  const SizedBox(height: 14),
+                  Text(kBuild > 0 ? '$kBrandName • إصدار $kBuild' : kBrandName, style: TextStyle(color: C.muted, fontSize: 11, fontWeight: FontWeight.w700)),
                 ]),
+              ),
+              ),
               ),
             ),
           ),
@@ -357,13 +366,13 @@ class _TenantGateState extends State<TenantGate> {
                 child: Container(
                   margin: const EdgeInsets.all(24),
                   padding: const EdgeInsets.all(26),
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(28)),
+                  decoration: BoxDecoration(color: C.card, borderRadius: BorderRadius.circular(28)),
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
                     const Icon(Icons.system_update_rounded, size: 60, color: C.orange),
                     const SizedBox(height: 10),
                     const Text('يلزم تحديث التطبيق', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
                     const SizedBox(height: 8),
-                    Text('${meta['notes'] ?? 'صدر إصدار جديد ولا يعمل هذا الإصدار بعد الآن.'}', textAlign: TextAlign.center, style: const TextStyle(color: C.muted, height: 1.7)),
+                    Text('${meta['notes'] ?? 'صدر إصدار جديد ولا يعمل هذا الإصدار بعد الآن.'}', textAlign: TextAlign.center, style: TextStyle(color: C.muted, height: 1.7)),
                     const SizedBox(height: 16),
                     LuxButton('تنزيل التحديث', Icons.download_rounded, _openApk),
                   ]),
@@ -418,13 +427,13 @@ class LockedScreen extends StatelessWidget {
             child: Container(
               constraints: const BoxConstraints(maxWidth: 430),
               padding: const EdgeInsets.all(26),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(28)),
+              decoration: BoxDecoration(color: C.card, borderRadius: BorderRadius.circular(28)),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Icon(icon, size: 64, color: C.orange),
                 const SizedBox(height: 12),
                 Text(title, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: C.g)),
                 const SizedBox(height: 8),
-                Text(body, textAlign: TextAlign.center, style: const TextStyle(color: C.muted, height: 1.7, fontSize: 13)),
+                Text(body, textAlign: TextAlign.center, style: TextStyle(color: C.muted, height: 1.7, fontSize: 13)),
                 if (cloud.expiresAt != null && (state == 'locked')) Padding(padding: const EdgeInsets.only(top: 8), child: Text('انتهى في: ${dayKey(cloud.expiresAt!)}', style: const TextStyle(fontWeight: FontWeight.w800))),
                 const SizedBox(height: 18),
                 LuxButton(busy ? 'جاري التحقق...' : 'إعادة المحاولة', Icons.refresh_rounded, busy ? null : onRetry),
@@ -473,7 +482,7 @@ class _ChangePwSheetState extends State<ChangePwSheet> {
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('تغيير كلمة المرور', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: C.g)),
       const SizedBox(height: 6),
-      const Text('8 أحرف على الأقل، تحتوي حروفاً وأرقاماً، ولا تتضمن اسم دخولك.', style: TextStyle(color: C.muted, fontSize: 12)),
+      Text('8 أحرف على الأقل، تحتوي حروفاً وأرقاماً، ولا تتضمن اسم دخولك.', style: TextStyle(color: C.muted, fontSize: 12)),
       const SizedBox(height: 12),
       inp('كلمة المرور الحالية', old, obscure: true),
       inp('كلمة المرور الجديدة', p1, obscure: true),

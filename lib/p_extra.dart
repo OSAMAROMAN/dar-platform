@@ -132,7 +132,7 @@ class _ReportsPageState extends State<ReportsPage> {
         ]),
       ),
       const SizedBox(height: 8),
-      Text('الفترة: ${_label(from, to)}', style: const TextStyle(color: C.muted, fontWeight: FontWeight.w800, fontSize: 12)),
+      Text('الفترة: ${_label(from, to)}', style: TextStyle(color: C.muted, fontWeight: FontWeight.w800, fontSize: 12)),
       const SizedBox(height: 10),
       GridView.count(
         crossAxisCount: w > 760 ? 3 : 2,
@@ -230,7 +230,7 @@ class _ReportsPageState extends State<ReportsPage> {
               child: LinearProgressIndicator(value: e.value / maxV, minHeight: 8, color: C.gold, backgroundColor: C.g.withOpacity(.08)),
             ),
             const SizedBox(height: 4),
-            Text('الكمية: ${qtyText(itemQ[e.key] ?? 0)}', style: const TextStyle(color: C.muted, fontSize: 11)),
+            Text('الكمية: ${qtyText(itemQ[e.key] ?? 0)}', style: TextStyle(color: C.muted, fontSize: 11)),
           ]),
         ),
     ]);
@@ -359,7 +359,7 @@ class _ClosePageState extends State<ClosePage> {
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text(s.captain(id)?.name ?? '#$id', style: const TextStyle(fontWeight: FontWeight.w900)),
                           Text('طلبات: ${os.length} • مسلَّمة: ${os.where((o) => o.status == 'done').length} • أجور: ${money(os.fold<double>(0, (a, o) => a + o.delivery))}',
-                              style: const TextStyle(fontSize: 12, color: C.muted)),
+                              style: TextStyle(fontSize: 12, color: C.muted)),
                           Text('عليه للمحل: ${money(b.cashDue)} • له: ${money(b.creditDue)}', style: const TextStyle(fontSize: 12)),
                         ]),
                       );
@@ -388,7 +388,7 @@ class _ClosePageState extends State<ClosePage> {
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(c.day, style: const TextStyle(fontWeight: FontWeight.w900)),
-                      Text('متوقع ${money(c.expected)} • فعلي ${money(c.actual)}', style: const TextStyle(fontSize: 11, color: C.muted)),
+                      Text('متوقع ${money(c.expected)} • فعلي ${money(c.actual)}', style: TextStyle(fontSize: 11, color: C.muted)),
                     ]),
                   ),
                   Text(c.diff == 0 ? 'مطابق' : (c.diff > 0 ? '+${money(c.diff)}' : '-${money(-c.diff)}'),
@@ -475,7 +475,7 @@ class CustomerPage extends StatelessWidget {
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text('#${o.id} • ${statusLabel(o.status)}', style: const TextStyle(fontWeight: FontWeight.w900)),
-                      Text('${dateText(o.date)} • ${paymentLabel(o.method)}', style: const TextStyle(color: C.muted, fontSize: 11)),
+                      Text('${dateText(o.date)} • ${paymentLabel(o.method)}', style: TextStyle(color: C.muted, fontSize: 11)),
                     ]),
                   ),
                   Text(money(o.total), style: TextStyle(fontWeight: FontWeight.w900, color: o.method == 'credit' ? C.red : C.g)),
@@ -493,7 +493,7 @@ class CustomerPage extends StatelessWidget {
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(dateText(x.date), style: const TextStyle(fontWeight: FontWeight.w800)),
-                      if (x.note.isNotEmpty) Text(x.note, style: const TextStyle(color: C.muted, fontSize: 11)),
+                      if (x.note.isNotEmpty) Text(x.note, style: TextStyle(color: C.muted, fontSize: 11)),
                     ]),
                   ),
                   Text(money(x.amount), style: const TextStyle(color: C.g2, fontWeight: FontWeight.w900)),
@@ -558,7 +558,7 @@ class StockLogSheet extends StatelessWidget {
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('سجل حركة: ${product.name}', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: C.g)),
       const SizedBox(height: 4),
-      Text(product.track ? 'الرصيد الحالي: ${qtyText(product.stock)} ${unitShort(product.unit)}' : 'هذا الصنف بلا تتبّع مخزون', style: const TextStyle(color: C.muted)),
+      Text(product.track ? 'الرصيد الحالي: ${qtyText(product.stock)} ${unitShort(product.unit)}' : 'هذا الصنف بلا تتبّع مخزون', style: TextStyle(color: C.muted)),
       const SizedBox(height: 10),
       if (list.isEmpty) const Empty('لا توجد حركات مسجّلة', icon: Icons.history_rounded),
       for (final m in list)
@@ -572,12 +572,12 @@ class StockLogSheet extends StatelessWidget {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('${_moveLabel(m.type)}${m.note.isEmpty ? '' : ' — ${m.note}'}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
-                Text(dateText(m.date), style: const TextStyle(color: C.muted, fontSize: 10)),
+                Text(dateText(m.date), style: TextStyle(color: C.muted, fontSize: 10)),
               ]),
             ),
             Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
               Text('${m.delta >= 0 ? '+' : ''}${qtyText(m.delta)}', style: TextStyle(fontWeight: FontWeight.w900, color: m.delta >= 0 ? C.g2 : C.red)),
-              Text('الرصيد ${qtyText(m.balance)}', style: const TextStyle(color: C.muted, fontSize: 10)),
+              Text('الرصيد ${qtyText(m.balance)}', style: TextStyle(color: C.muted, fontSize: 10)),
             ]),
           ]),
         ),
@@ -604,7 +604,7 @@ class _StocktakePageState extends State<StocktakePage> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 700),
           child: ListView(padding: const EdgeInsets.all(14), children: [
-            const Text('أدخل الكمية الفعلية الموجودة لكل صنف، ويُسجَّل الفرق في سجل الحركة. الأصناف غير المتتبَّعة لا تظهر هنا.',
+            Text('أدخل الكمية الفعلية الموجودة لكل صنف، ويُسجَّل الفرق في سجل الحركة. الأصناف غير المتتبَّعة لا تظهر هنا.',
                 style: TextStyle(color: C.muted, fontSize: 12, height: 1.6)),
             const SizedBox(height: 10),
             if (list.isEmpty) const Empty('لا توجد أصناف بتتبّع مخزون', icon: Icons.inventory_2_outlined),
@@ -614,7 +614,7 @@ class _StocktakePageState extends State<StocktakePage> {
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(p.name, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
-                      Text('الحالي: ${qtyText(p.stock)} ${unitShort(p.unit)}', style: const TextStyle(color: C.muted, fontSize: 11)),
+                      Text('الحالي: ${qtyText(p.stock)} ${unitShort(p.unit)}', style: TextStyle(color: C.muted, fontSize: 11)),
                     ]),
                   ),
                   SizedBox(

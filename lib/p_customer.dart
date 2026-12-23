@@ -13,6 +13,7 @@ class ShopStore extends ChangeNotifier {
   final Map<String, Uint8List?> imgs = {};
   final Set<String> _imgBusy = {};
   List<Map<String, dynamic>> orders = [];
+  bool ordersLoaded = false;
   Map<String, dynamic> profile = {};
   List<Map<String, dynamic>> _local = [];
   String? _uidLoaded;
@@ -262,6 +263,7 @@ class ShopStore extends ChangeNotifier {
     }
     final list = merged.values.toList()..sort((a, b) => '${b['created'] ?? ''}'.compareTo('${a['created'] ?? ''}'));
     orders = list;
+    ordersLoaded = true;
     notifyListeners();
   }
 }
@@ -342,7 +344,7 @@ class _CustomerHomeState extends State<CustomerHome> {
                   icon: const Icon(Icons.refresh_rounded)),
             ],
           ),
-          body: switch (tab) { 0 => const _MenuTab(), 1 => _CartTab(onSent: () => setState(() => tab = 2)), 2 => _OrdersTab(onReorder: () => setState(() => tab = 1)), _ => const _ProfileTab() },
+          body: switch (tab) { 0 => _MenuTab(onCart: () => setState(() => tab = 1)), 1 => _CartTab(onSent: () => setState(() => tab = 2)), 2 => _OrdersTab(onReorder: () => setState(() => tab = 1)), _ => const _ProfileTab() },
           bottomNavigationBar: NavigationBar(
             selectedIndex: tab,
             onDestinationSelected: (i) {
@@ -372,8 +374,22 @@ class _CustomerHomeState extends State<CustomerHome> {
 
 // ---------------- تبويب القائمة ----------------
 
+Widget _thumb(int id, double size, {double radius = 14}) {
+  final img = shop.imgs['p$id'];
+  return ClipRRect(
+    borderRadius: BorderRadius.circular(radius),
+    child: Container(
+      width: size,
+      height: size,
+      color: C.tint,
+      child: img != null ? Image.memory(img, fit: BoxFit.cover, gaplessPlayback: true) : Icon(Icons.restaurant_rounded, color: C.g.withOpacity(.6), size: size * .42),
+    ),
+  );
+}
+
 class _MenuTab extends StatefulWidget {
-  const _MenuTab();
+  final VoidCallback onCart;
+  const _MenuTab({required this.onCart});
   @override
   State<_MenuTab> createState() => _MenuTabState();
 }
@@ -387,10 +403,52 @@ class _MenuTabState extends State<_MenuTab> {
     return i > 0 ? (g: n.substring(0, i).trim(), t: n.substring(i + 3).trim()) : (g: 'القائمة', t: n);
   }
 
+  Widget _chip(IconData i, String t, {Color? col}) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(color: Colors.white.withOpacity(.14), borderRadius: BorderRadius.circular(30)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(i, size: 14, color: col ?? C.goldLight),
+          const SizedBox(width: 5),
+          Text(t, style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
+        ]),
+      );
+
+  Widget _header(Map<String, dynamic> m) {
+    final logo = shop.imgs['logo'];
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(gradient: C.brandGradient, borderRadius: BorderRadius.circular(26), border: Border.all(color: C.gold.withOpacity(.5))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(
+            width: 58,
+            height: 58,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white, border: Border.all(color: C.gold, width: 2)),
+            child: logo != null ? Image.memory(logo, fit: BoxFit.cover) : Icon(Icons.storefront_rounded, color: C.g, size: 28),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${m['store'] ?? ''}', style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
+              if ('${m['tagline'] ?? ''}'.isNotEmpty) Text('${m['tagline']}', style: TextStyle(color: C.goldPale, fontSize: 12)),
+            ]),
+          ),
+        ]),
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          _chip(shop.isOpen ? Icons.check_circle_rounded : Icons.cancel_rounded, shop.isOpen ? 'نستقبل الطلبات' : 'مغلق حالياً', col: shop.isOpen ? const Color(0xFF7CE3A5) : const Color(0xFFFF9C9C)),
+          _chip(Icons.delivery_dining_rounded, 'التوصيل ${money(shop.fee)}'),
+          if (shop.minOrder > 0) _chip(Icons.shopping_bag_rounded, 'أقل طلب ${money(shop.minOrder)}'),
+        ]),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final m = shop.menu;
-    if (shop.loading && m == null) return const Center(child: CircularProgressIndicator());
+    if (shop.loading && m == null) return const _MenuSkeleton();
     if (m == null) {
       return Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -399,6 +457,7 @@ class _MenuTabState extends State<_MenuTab> {
         ]),
       );
     }
+    if (m['logo'] == true) shop.ensureImg('logo');
     final groups = <String, List<(Map<String, dynamic>, String)>>{};
     for (final it in shop.items.where((i) => q.trim().isEmpty || '${i['name']}'.toLowerCase().contains(q.trim().toLowerCase()))) {
       final s = _split('${it['name']}');
@@ -406,74 +465,131 @@ class _MenuTabState extends State<_MenuTab> {
     }
     final names = groups.keys.toList();
     final shown = (group.isNotEmpty && groups.containsKey(group)) ? [group] : names;
-    return RefreshIndicator(
-      onRefresh: shop.loadMenu,
-      child: ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 24), children: [
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(gradient: C.brandGradient, borderRadius: BorderRadius.circular(22), border: Border.all(color: C.gold.withOpacity(.6))),
-          child: Row(children: [
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('${m['store'] ?? ''}', style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
-                if ('${m['tagline'] ?? ''}'.isNotEmpty) Text('${m['tagline']}', style: TextStyle(color: C.goldPale, fontSize: 12)),
-              ]),
-            ),
-            Badge2(shop.isOpen ? 'نستقبل الطلبات' : 'مغلق حالياً', shop.isOpen ? C.g2 : C.red, solid: true),
-          ]),
-        ),
-        if ('${m['note'] ?? ''}'.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: C.goldTint, borderRadius: BorderRadius.circular(14), border: Border.all(color: C.goldPale)),
-            child: Text('${m['note']}', style: const TextStyle(fontSize: 12.5, height: 1.6)),
-          ),
-        ],
-        const SizedBox(height: 10),
-        TextField(
-          onChanged: (v) => setState(() => q = v),
-          decoration: const InputDecoration(hintText: 'ابحث في القائمة...', prefixIcon: Icon(Icons.search)),
-        ),
-        if (names.length > 1) ...[
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 38,
-            child: ListView(scrollDirection: Axis.horizontal, children: [
-              for (final g in ['', ...names])
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 8),
-                  child: ChoiceChip(
-                    label: Text(g.isEmpty ? 'الكل' : g),
-                    selected: group == g,
-                    selectedColor: C.g,
-                    showCheckmark: false,
-                    labelStyle: TextStyle(color: group == g ? Colors.white : C.text, fontWeight: FontWeight.w800, fontSize: 12),
-                    onSelected: (_) => setState(() => group = g),
-                  ),
+    return Stack(children: [
+      RefreshIndicator(
+        onRefresh: shop.loadMenu,
+        child: CustomScrollView(physics: const AlwaysScrollableScrollPhysics(), slivers: [
+          SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.fromLTRB(14, 14, 14, 0), child: Appear(child: _header(m)))),
+          if ('${m['note'] ?? ''}'.isNotEmpty)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(color: C.goldTint, borderRadius: BorderRadius.circular(14), border: Border.all(color: C.goldPale)),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Icon(Icons.campaign_rounded, size: 18, color: C.goldDark),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text('${m['note']}', style: const TextStyle(fontSize: 12.5, height: 1.6))),
+                  ]),
                 ),
-            ]),
+              ),
+            ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+              child: TextField(onChanged: (v) => setState(() => q = v), decoration: const InputDecoration(hintText: 'ابحث في القائمة...', prefixIcon: Icon(Icons.search_rounded))),
+            ),
           ),
-        ],
-        for (final g in shown) ...[
-          const SizedBox(height: 14),
-          PageHead(g),
-          for (final e in groups[g]!) _ItemTile(item: e.$1, title: e.$2, key: ValueKey('i${e.$1['id']}')),
-        ],
-      ]),
-    );
+          if (names.length > 1)
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: 54,
+                child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(14, 10, 14, 6), children: [
+                  for (final g in ['', ...names])
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 8),
+                      child: ChoiceChip(
+                        label: Text(g.isEmpty ? 'الكل' : g),
+                        selected: group == g,
+                        selectedColor: C.accent,
+                        showCheckmark: false,
+                        labelStyle: TextStyle(color: group == g ? Colors.white : C.text, fontWeight: FontWeight.w800, fontSize: 12.5),
+                        onSelected: (_) => setState(() => group = g),
+                      ),
+                    ),
+                ]),
+              ),
+            ),
+          if (names.isEmpty) SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.only(top: 40), child: Empty('لا توجد أصناف مطابقة', icon: Icons.search_off_rounded))),
+          for (final g in shown) ...[
+            SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.fromLTRB(14, 8, 14, 0), child: PageHead(g))),
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              sliver: SliverGrid(
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 210, mainAxisSpacing: 12, crossAxisSpacing: 12, mainAxisExtent: 268),
+                delegate: SliverChildBuilderDelegate(
+                  (context, i) => Appear(delay: (i % 6) * 50, child: _ProductCard(item: groups[g]![i].$1, title: groups[g]![i].$2)),
+                  childCount: groups[g]!.length,
+                ),
+              ),
+            ),
+          ],
+          const SliverToBoxAdapter(child: SizedBox(height: 120)),
+        ]),
+      ),
+      Positioned(
+        left: 14,
+        right: 14,
+        bottom: 14,
+        child: AnimatedSlide(
+          offset: shop.cartCount > 0 ? Offset.zero : const Offset(0, 2),
+          duration: const Duration(milliseconds: 320),
+          curve: Curves.easeOutCubic,
+          child: Pressable(
+            child: Material(
+              color: C.accent,
+              elevation: 6,
+              shadowColor: Colors.black45,
+              borderRadius: BorderRadius.circular(20),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(20),
+                onTap: widget.onCart,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  child: Row(children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(20)),
+                      child: Text('${shop.cartCount}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900)),
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(child: Text('عرض السلة', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15))),
+                    Text(money(shop.subtotal), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15)),
+                    const SizedBox(width: 6),
+                    const Icon(Icons.shopping_cart_checkout_rounded, color: Colors.white),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ]);
   }
 }
 
-class _ItemTile extends StatefulWidget {
-  final Map<String, dynamic> item;
-  final String title;
-  const _ItemTile({super.key, required this.item, required this.title});
+class _MenuSkeleton extends StatelessWidget {
+  const _MenuSkeleton();
   @override
-  State<_ItemTile> createState() => _ItemTileState();
+  Widget build(BuildContext context) => ListView(physics: const NeverScrollableScrollPhysics(), padding: const EdgeInsets.all(14), children: [
+        const Skeleton(height: 120, radius: 26),
+        const SizedBox(height: 14),
+        const Skeleton(height: 48, radius: 14),
+        const SizedBox(height: 16),
+        Wrap(spacing: 12, runSpacing: 12, children: [for (var i = 0; i < 6; i++) const SizedBox(width: 160, child: Skeleton(height: 220, radius: 20))]),
+      ]);
 }
 
-class _ItemTileState extends State<_ItemTile> {
+class _ProductCard extends StatefulWidget {
+  final Map<String, dynamic> item;
+  final String title;
+  const _ProductCard({required this.item, required this.title});
+  @override
+  State<_ProductCard> createState() => _ProductCardState();
+}
+
+class _ProductCardState extends State<_ProductCard> {
   @override
   void initState() {
     super.initState();
@@ -488,56 +604,136 @@ class _ItemTileState extends State<_ItemTile> {
     final av = it['av'] != false;
     final img = shop.imgs['p$id'];
     final u = '${it['unit'] ?? 'piece'}';
-    return LuxCard(
-      padding: const EdgeInsets.all(10),
-      child: Opacity(
-        opacity: av ? 1 : .55,
-        child: Row(children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(14),
-            child: Container(
-              width: 76,
-              height: 76,
-              color: C.tint,
-              child: img != null ? Image.memory(img, fit: BoxFit.cover, gaplessPlayback: true) : Icon(Icons.restaurant_rounded, color: C.g, size: 30),
+    return Pressable(
+      child: Material(
+        color: C.card,
+        borderRadius: BorderRadius.circular(22),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(22),
+          onTap: () => showSheet(context, (_) => _ProductSheet(item: it, title: widget.title)),
+          child: Container(
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(22), border: Border.all(color: q > 0 ? C.accent : C.line, width: q > 0 ? 2 : 1)),
+            clipBehavior: Clip.antiAlias,
+            child: Opacity(
+              opacity: av ? 1 : .55,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Expanded(
+                  flex: 11,
+                  child: Stack(fit: StackFit.expand, children: [
+                    Container(color: C.tint, child: img != null ? Image.memory(img, fit: BoxFit.cover, gaplessPlayback: true) : Icon(Icons.restaurant_rounded, color: C.g.withOpacity(.5), size: 46)),
+                    if (!av)
+                      Container(color: Colors.black38, alignment: Alignment.center, child: const Text('غير متوفر', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900))),
+                    if (av)
+                      PositionedDirectional(
+                        end: 8,
+                        bottom: 8,
+                        child: q > 0
+                            ? Container(
+                                decoration: BoxDecoration(color: C.card, borderRadius: BorderRadius.circular(30), boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 8)]),
+                                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                  InkWell(onTap: () => shop.change(it, -1), borderRadius: BorderRadius.circular(30), child: Padding(padding: const EdgeInsets.all(6), child: Icon(Icons.remove_rounded, size: 20, color: C.accent))),
+                                  Text(shop.qtyLabelOf(it, q), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 12.5)),
+                                  InkWell(onTap: () => shop.change(it, 1), borderRadius: BorderRadius.circular(30), child: Padding(padding: const EdgeInsets.all(6), child: Icon(Icons.add_rounded, size: 20, color: C.accent))),
+                                ]),
+                              )
+                            : InkWell(
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  shop.change(it, 1);
+                                },
+                                borderRadius: BorderRadius.circular(30),
+                                child: Container(
+                                  width: 38,
+                                  height: 38,
+                                  decoration: BoxDecoration(color: C.accent, shape: BoxShape.circle, boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 8)]),
+                                  child: const Icon(Icons.add_rounded, color: Colors.white),
+                                ),
+                              ),
+                      ),
+                  ]),
+                ),
+                Expanded(
+                  flex: 7,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+                      Text(widget.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5, height: 1.3)),
+                      const SizedBox(height: 4),
+                      Row(children: [
+                        Text(money(_d(it['price'])), style: const TextStyle(color: C.g2, fontWeight: FontWeight.w900, fontSize: 13.5)),
+                        const SizedBox(width: 6),
+                        Flexible(child: Text(u == 'piece' ? '' : (u == 'g100' ? '/100 جم' : '/100 مل'), style: TextStyle(color: C.muted, fontSize: 10.5))),
+                      ]),
+                    ]),
+                  ),
+                ),
+              ]),
             ),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(widget.title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
-              Text(u == 'piece' ? 'للقطعة' : (u == 'g100' ? 'لكل 100 جرام' : 'لكل 100 مل'), style: const TextStyle(color: C.muted, fontSize: 11)),
-              const SizedBox(height: 6),
-              Row(children: [
-                Text(money(_d(it['price'])), style: const TextStyle(color: C.g2, fontWeight: FontWeight.w900)),
-                const Spacer(),
-                if (!av)
-                  const Text('غير متوفر', style: TextStyle(color: C.red, fontWeight: FontWeight.w800, fontSize: 12))
-                else ...[
-                  if (q > 0) ...[
-                    _stepBtn(Icons.remove_rounded, () => shop.change(it, -1), false),
-                    SizedBox(width: 44, child: Text(shop.qtyLabelOf(it, q), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w900))),
-                  ],
-                  _stepBtn(Icons.add_rounded, () => shop.change(it, 1), true),
-                ],
-              ]),
-            ]),
-          ),
-        ]),
+        ),
       ),
     );
   }
+}
 
-  Widget _stepBtn(IconData i, VoidCallback f, bool primary) => InkWell(
-        onTap: f,
-        borderRadius: BorderRadius.circular(99),
-        child: Container(
-          width: 34,
-          height: 34,
-          decoration: BoxDecoration(color: primary ? C.accent : C.line, shape: BoxShape.circle),
-          child: Icon(i, size: 20, color: primary ? Colors.white : C.g),
-        ),
-      );
+class _ProductSheet extends StatefulWidget {
+  final Map<String, dynamic> item;
+  final String title;
+  const _ProductSheet({required this.item, required this.title});
+  @override
+  State<_ProductSheet> createState() => _ProductSheetState();
+}
+
+class _ProductSheetState extends State<_ProductSheet> {
+  late final int id = _d(widget.item['id']).toInt();
+  late final note = TextEditingController(text: shop.itemNotes[id] ?? '');
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: shop,
+      builder: (context, _) {
+        final it = widget.item;
+        final q = shop.qtyOf(id);
+        final img = shop.imgs['p$id'];
+        final av = it['av'] != false;
+        final u = '${it['unit'] ?? 'piece'}';
+        return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: AspectRatio(aspectRatio: 16 / 10, child: Container(color: C.tint, child: img != null ? Image.memory(img, fit: BoxFit.cover) : Icon(Icons.restaurant_rounded, color: C.g.withOpacity(.5), size: 64))),
+          ),
+          const SizedBox(height: 14),
+          Text(widget.title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 4),
+          Row(children: [
+            Text(money(_d(it['price'])), style: const TextStyle(color: C.g2, fontWeight: FontWeight.w900, fontSize: 18)),
+            const SizedBox(width: 8),
+            Badge2(u == 'piece' ? 'للقطعة' : (u == 'g100' ? 'لكل 100 جرام' : 'لكل 100 مل'), C.muted),
+          ]),
+          const SizedBox(height: 14),
+          if (!av)
+            const Center(child: Text('غير متوفر حالياً', style: TextStyle(color: C.red, fontWeight: FontWeight.w900)))
+          else ...[
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              IconButton.filledTonal(onPressed: q > 0 ? () => shop.change(it, -1) : null, icon: const Icon(Icons.remove_rounded)),
+              SizedBox(width: 90, child: Text(q > 0 ? shop.qtyLabelOf(it, q) : '0', textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900))),
+              IconButton.filled(onPressed: () => shop.change(it, 1), icon: const Icon(Icons.add_rounded)),
+            ]),
+            const SizedBox(height: 12),
+            TextField(controller: note, maxLength: 80, decoration: const InputDecoration(labelText: 'ملاحظة على الصنف (مثال: بدون بصل)', prefixIcon: Icon(Icons.edit_note_rounded))),
+            const SizedBox(height: 4),
+            LuxButton(q > 0 ? 'تم • ${money(shop.lineTotal(it, q))}' : 'أضف إلى السلة', Icons.check_rounded, () {
+              if (q == 0) shop.change(it, 1);
+              shop.setNote(id, note.text);
+              Navigator.pop(context);
+            }),
+          ],
+          const SizedBox(height: 8),
+        ]);
+      },
+    );
+  }
 }
 
 // ---------------- تبويب السلة والطلب ----------------
@@ -587,6 +783,8 @@ class _CartTabState extends State<_CartTab> {
       for (final l in ls)
         LuxCard(
           child: Row(children: [
+            _thumb(_d(l.$1['id']).toInt(), 54),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('${l.$1['name']}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
@@ -677,7 +875,7 @@ class _CartTabState extends State<_CartTab> {
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text('${p['title']}', style: const TextStyle(fontWeight: FontWeight.w900)),
-                      Text(p['kind'] == 'cod' ? 'تدفع للكابتن عند الاستلام' : 'تحوّل المبلغ ثم تُدخل رقم العملية', style: const TextStyle(color: C.muted, fontSize: 11)),
+                      Text(p['kind'] == 'cod' ? 'تدفع للكابتن عند الاستلام' : 'تحوّل المبلغ ثم تُدخل رقم العملية', style: TextStyle(color: C.muted, fontSize: 11)),
                     ]),
                   ),
                 ]),
@@ -737,14 +935,36 @@ class _CartTabState extends State<_CartTab> {
               coupon.clear();
               ref.clear();
               receipt = '';
-              toast(context, 'تم إرسال طلبك، بانتظار قبول المتجر ✓');
-              widget.onSent();
+              await _orderSuccess(context);
+              if (mounted) widget.onSent();
             }),
     ]);
   }
 }
 
 // ---------------- تبويب الطلبات ----------------
+
+Future<void> _orderSuccess(BuildContext context) => showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: 1),
+            duration: const Duration(milliseconds: 750),
+            curve: Curves.elasticOut,
+            builder: (c, v, child) => Transform.scale(scale: v, child: child),
+            child: Container(width: 86, height: 86, decoration: const BoxDecoration(color: C.g2, shape: BoxShape.circle), child: const Icon(Icons.check_rounded, color: Colors.white, size: 54)),
+          ),
+          const SizedBox(height: 18),
+          const Text('تم إرسال طلبك!', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 6),
+          Text('بانتظار قبول المتجر. تتابع حالة طلبك لحظة بلحظة من تبويب "طلباتي".', textAlign: TextAlign.center, style: TextStyle(color: C.muted, height: 1.7)),
+        ]),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('تتبّع طلبي'))],
+      ),
+    );
 
 class _OrdersTab extends StatelessWidget {
   final VoidCallback onReorder;
@@ -753,6 +973,7 @@ class _OrdersTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = shop.orders;
+    if (!shop.ordersLoaded && l.isEmpty) return const SkeletonList(count: 4);
     return RefreshIndicator(
       onRefresh: shop.refreshOrders,
       child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(14, 14, 14, 24), children: [
@@ -776,9 +997,9 @@ class _OrdersTab extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(child: Text(_statusText(st), style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15, color: col))),
-          if (o['orderNo'] != null) Text('#${o['orderNo']}', style: const TextStyle(fontWeight: FontWeight.w900, color: C.muted)),
+          if (o['orderNo'] != null) Text('#${o['orderNo']}', style: TextStyle(fontWeight: FontWeight.w900, color: C.muted)),
         ]),
-        if (at != null) Text('${dateText(at)} • رمز $code', style: const TextStyle(color: C.muted, fontSize: 11)),
+        if (at != null) Text('${dateText(at)} • رمز $code', style: TextStyle(color: C.muted, fontSize: 11)),
         const SizedBox(height: 6),
         Text('${o['items'] ?? ''}', style: const TextStyle(fontSize: 12.5, height: 1.6)),
         if (!bad) ...[
@@ -854,7 +1075,25 @@ class _ProfileTabState extends State<_ProfileTab> {
       if (p['lat'] is num && p['lng'] is num) loc = (lat: (p['lat'] as num).toDouble(), lng: (p['lng'] as num).toDouble());
     }
     final shopPhone = '${cloud.tenant?['phone'] ?? shop.menu?['phone'] ?? ''}';
+    final nm = '${p['name'] ?? cloud.name ?? ''}'.trim();
     return ListView(padding: const EdgeInsets.all(14), children: [
+      Appear(
+        child: Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(gradient: C.brandGradient, borderRadius: BorderRadius.circular(26), border: Border.all(color: C.gold.withOpacity(.5))),
+          child: Row(children: [
+            CircleAvatar(radius: 32, backgroundColor: C.gold, child: Text(nm.isEmpty ? '؟' : nm.characters.first, style: TextStyle(color: C.dark, fontSize: 26, fontWeight: FontWeight.w900))),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(nm.isEmpty ? 'عميلنا العزيز' : nm, style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+                if ('${p['phone'] ?? ''}'.isNotEmpty) Text('${p['phone']}', style: TextStyle(color: C.goldPale, fontSize: 12.5)),
+              ]),
+            ),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 4),
       const PageHead('بياناتي'),
       LuxCard(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -895,6 +1134,14 @@ class _ProfileTabState extends State<_ProfileTab> {
           ]),
         ),
       ],
+      const PageHead('المظهر والتطبيق'),
+      LuxCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const ThemeModeCard(),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(onPressed: () => checkForUpdate(context), icon: const Icon(Icons.system_update_alt_rounded), label: Text('التحقق من التحديثات • إصدار ${kBuild > 0 ? kBuild : '—'}')),
+        ]),
+      ),
       const SizedBox(height: 10),
       OutlinedButton.icon(
         onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LegalPage())),
@@ -938,13 +1185,13 @@ class CustomerLocked extends StatelessWidget {
             margin: const EdgeInsets.all(24),
             constraints: const BoxConstraints(maxWidth: 420),
             padding: const EdgeInsets.all(26),
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(28)),
+            decoration: BoxDecoration(color: C.card, borderRadius: BorderRadius.circular(28)),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               const Icon(Icons.storefront_rounded, size: 60, color: C.orange),
               const SizedBox(height: 10),
               Text('${cloud.tenant?['name'] ?? kBrandName}', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: C.g)),
               const SizedBox(height: 8),
-              const Text('المتجر لا يستقبل الطلبات حالياً. حاول لاحقاً أو تواصل معه.', textAlign: TextAlign.center, style: TextStyle(color: C.muted, height: 1.7)),
+              Text('المتجر لا يستقبل الطلبات حالياً. حاول لاحقاً أو تواصل معه.', textAlign: TextAlign.center, style: TextStyle(color: C.muted, height: 1.7)),
               const SizedBox(height: 16),
               LuxButton(busy ? 'جاري التحقق...' : 'إعادة المحاولة', Icons.refresh_rounded, busy ? null : onRetry),
               if (phone.isNotEmpty) ...[

@@ -33,6 +33,7 @@ part 'p_platform.dart';
 part 'p_admin.dart';
 part 'p_customer.dart';
 part 'p_legal.dart';
+part 'p_profile.dart';
 
 /// رقم البناء (يُحقن من GitHub Actions)
 const int kBuild = int.fromEnvironment('BUILD', defaultValue: 0);
@@ -943,6 +944,14 @@ class Cur {
   static const list = ['YER', 'SAR', 'USD', 'AED', 'EGP', 'KWD', 'QAR', 'OMR', 'BHD', 'JOD'];
 }
 
+/// ألوان فاتحة ثابتة للأوراق (الفاتورة ورمز QR) فتبقى بيضاء حتى في الوضع الداكن
+class CL {
+  static const text = Color(0xFF24322C);
+  static const muted = Color(0xFF728078);
+  static const line = Color(0xFFDFE8E2);
+  static const paper = Colors.white;
+}
+
 class C {
   // ---- ألوان الهوية: تتغير حسب العميل أثناء التشغيل ----
   static Color g = const Color(0xFF1B4D3E);
@@ -956,15 +965,24 @@ class C {
   static Color goldLight = const Color(0xFFFFE58B);
   static Color goldPale = const Color(0xFFF7E9A8);
   static Color goldTint = const Color(0xFFFBF7E9);
-  static int rev = 0;
-  static String _cur = '';
 
-  // ---- ألوان ثابتة ----
+  // ---- ألوان الأسطح: تتبدل بين الفاتح والداكن ----
+  static Color bg = const Color(0xFFF4F7F5);
+  static Color card = Colors.white;
+  static Color card2 = const Color(0xFFFBFDFB);
+  static Color text = const Color(0xFF24322C);
+  static Color muted = const Color(0xFF728078);
+  static Color line = const Color(0xFFDFE8E2);
+  static bool isDark = false;
+
+  // نسخ "الورق" من الهوية (للفاتورة): لا تتأثر بالوضع الداكن
+  static Color pG = const Color(0xFF1B4D3E), pDark = const Color(0xFF14382C), pMid = const Color(0xFF245D47), pTint = const Color(0xFFEAF4ED), pGoldTint = const Color(0xFFFBF7E9);
+
+  static int rev = 0;
+  static String _cur = '', _cp = '', _cs = '';
+
+  // ---- ألوان دلالية ثابتة ----
   static const g2 = Color(0xFF2E8B57); // أخضر النجاح
-  static const bg = Color(0xFFF4F7F5);
-  static const text = Color(0xFF24322C);
-  static const muted = Color(0xFF728078);
-  static const line = Color(0xFFDFE8E2);
   static const red = Color(0xFFDC3545);
   static const blue = Color(0xFF2563EB);
   static const purple = Color(0xFF7C3AED);
@@ -981,12 +999,46 @@ class C {
     return (h.length == 8 && v != null) ? v : null;
   }
 
-  /// يطبّق هوية العميل (HEX) ويعيد بناء الواجهة. null = الألوان الافتراضية
+  static void _neutrals() {
+    if (isDark) {
+      bg = const Color(0xFF0E1411);
+      card = const Color(0xFF18211D);
+      card2 = const Color(0xFF1F2A25);
+      text = const Color(0xFFE9EFEB);
+      muted = const Color(0xFF9BAAA2);
+      line = const Color(0xFF2C3933);
+    } else {
+      bg = const Color(0xFFF4F7F5);
+      card = Colors.white;
+      card2 = const Color(0xFFFBFDFB);
+      text = const Color(0xFF24322C);
+      muted = const Color(0xFF728078);
+      line = const Color(0xFFDFE8E2);
+    }
+  }
+
+  /// يبدّل بين الوضع الفاتح والداكن ويعيد رسم التطبيق دون فقد مكانك فيه
+  static void setDark(bool d) {
+    if (d == isDark) return;
+    isDark = d;
+    _neutrals();
+    _recolor();
+    _repaintAll();
+  }
+
+  /// يطبّق هوية العميل (HEX). null = الألوان الافتراضية
   static void apply(String? primary, String? secondary) {
-    final pv = _hex(primary), sv = _hex(secondary);
-    final sig = '${pv ?? 0}-${sv ?? 0}';
+    final sig = '${primary ?? ''}|${secondary ?? ''}';
     if (sig == _cur) return;
     _cur = sig;
+    _cp = primary ?? '';
+    _cs = secondary ?? '';
+    _recolor();
+    _repaintAll();
+  }
+
+  static void _recolor() {
+    final pv = _hex(_cp), sv = _hex(_cs);
     if (pv == null || pv == 0xFF1B4D3E) {
       g = const Color(0xFF1B4D3E);
       accent = const Color(0xFF2E8B57);
@@ -995,7 +1047,9 @@ class C {
       mid = const Color(0xFF245D47);
       tint = const Color(0xFFEAF4ED);
     } else {
-      final p = Color(pv);
+      var p = Color(pv);
+      // لون فاتح جداً يُغمَّق تلقائياً حتى يبقى النص الأبيض مقروءاً فوقه
+      if (p.computeLuminance() > .5) p = HSLColor.fromColor(p).withLightness(.34).toColor();
       final h = HSLColor.fromColor(p);
       g = p;
       accent = h.withLightness((h.lightness + .14).clamp(0.0, .62)).withSaturation((h.saturation + .05).clamp(0.0, 1.0)).toColor();
@@ -1019,57 +1073,159 @@ class C {
       goldPale = Color.lerp(Colors.white, sc, .45)!;
       goldTint = Color.lerp(Colors.white, sc, .1)!;
     }
+    pG = g;
+    pDark = dark;
+    pMid = mid;
+    pTint = tint;
+    pGoldTint = goldTint;
+    if (isDark) {
+      // نسخة أفتح للهوية حتى تُقرأ فوق الخلفية الداكنة
+      final hg = HSLColor.fromColor(g);
+      g = hg.withLightness((hg.lightness + .24).clamp(0.0, .7)).toColor();
+      final ha = HSLColor.fromColor(accent);
+      accent = ha.withLightness((ha.lightness + .1).clamp(0.0, .7)).toColor();
+      tint = Color.lerp(card, g, .16)!;
+      goldTint = Color.lerp(card, gold, .14)!;
+    }
     rev++;
+  }
+
+  /// يعلّم كل عناصر الواجهة لإعادة البناء بالألوان الجديدة (بدون إعادة تشغيل أو فقد الشاشة الحالية)
+  static void _repaintAll() {
+    rev++;
+    Future.microtask(() {
+      final root = WidgetsBinding.instance.rootElement;
+      if (root == null) return;
+      void mark(Element e) {
+        e.markNeedsBuild();
+        e.visitChildren(mark);
+      }
+
+      root.visitChildren(mark);
+    });
+  }
+}
+
+/// تفضيلات المظهر على هذا الجهاز: system | light | dark
+class UiPrefs {
+  static String mode = 'system';
+
+  static Future<File> _f() async => File('${(await getApplicationDocumentsDirectory()).path}/ui_prefs.json');
+
+  static Future<void> load() async {
+    try {
+      final f = await _f();
+      if (await f.exists()) mode = '${(jsonDecode(await f.readAsString()) as Map)['mode'] ?? 'system'}';
+    } catch (_) {}
+    WidgetsBinding.instance.platformDispatcher.onPlatformBrightnessChanged = _sys;
+    _sys();
+  }
+
+  static void _sys() {
+    final dark = mode == 'dark' || (mode == 'system' && WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.dark);
+    C.setDark(dark);
+  }
+
+  static Future<void> set(String m) async {
+    mode = m;
+    _sys();
+    try {
+      await (await _f()).writeAsString(jsonEncode({'mode': m}));
+    } catch (_) {}
   }
 }
 
 ThemeData buildTheme() {
+  final dark = C.isDark;
+  final scheme = ColorScheme.fromSeed(seedColor: C.g, brightness: dark ? Brightness.dark : Brightness.light)
+      .copyWith(primary: C.accent, secondary: C.gold, surface: C.card, onSurface: C.text);
   final base = ThemeData(
     useMaterial3: true,
-    colorScheme: ColorScheme.fromSeed(seedColor: C.g, primary: C.g, secondary: C.gold, surface: Colors.white),
+    fontFamily: 'Tajawal',
+    brightness: dark ? Brightness.dark : Brightness.light,
+    colorScheme: scheme,
     scaffoldBackgroundColor: C.bg,
   );
   final text = base.textTheme.apply(bodyColor: C.text, displayColor: C.text);
+  final field = OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: C.line));
   return base.copyWith(
     textTheme: text,
+    canvasColor: C.card,
+    dividerColor: C.line,
+    dividerTheme: DividerThemeData(color: C.line, space: 1),
+    progressIndicatorTheme: ProgressIndicatorThemeData(color: C.accent),
+    pageTransitionsTheme: const PageTransitionsTheme(builders: {
+      TargetPlatform.android: FadeUpwardsPageTransitionsBuilder(),
+      TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+    }),
     appBarTheme: AppBarTheme(
-      backgroundColor: C.g,
+      backgroundColor: dark ? C.darker : C.g,
       foregroundColor: Colors.white,
       elevation: 0,
-      titleTextStyle: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white),
+      scrolledUnderElevation: 0,
+      systemOverlayStyle: SystemUiOverlayStyle.light,
+      titleTextStyle: const TextStyle(fontFamily: 'Tajawal', fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: Colors.white,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: C.line)),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: C.line)),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: C.accent, width: 1.6)),
+      fillColor: dark ? C.card2 : C.card,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+      hintStyle: TextStyle(color: C.muted, fontWeight: FontWeight.w500),
+      labelStyle: TextStyle(color: C.muted, fontWeight: FontWeight.w600),
+      border: field,
+      enabledBorder: field,
+      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: C.accent, width: 1.8)),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         backgroundColor: C.accent,
         foregroundColor: Colors.white,
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        textStyle: const TextStyle(fontWeight: FontWeight.w800),
+        textStyle: const TextStyle(fontWeight: FontWeight.w800, fontFamily: 'Tajawal'),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: C.g,
-        side: const BorderSide(color: C.line),
+        side: BorderSide(color: C.line),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        textStyle: const TextStyle(fontWeight: FontWeight.w800),
+        textStyle: const TextStyle(fontWeight: FontWeight.w800, fontFamily: 'Tajawal'),
       ),
     ),
+    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: C.accent, textStyle: const TextStyle(fontWeight: FontWeight.w800, fontFamily: 'Tajawal'))),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: Colors.white,
-      indicatorColor: C.g.withOpacity(.12),
-      labelTextStyle: WidgetStateProperty.all(const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+      backgroundColor: C.card,
+      surfaceTintColor: Colors.transparent,
+      height: 68,
+      indicatorColor: C.accent.withOpacity(.18),
+      iconTheme: WidgetStateProperty.resolveWith((st) => IconThemeData(color: st.contains(WidgetState.selected) ? C.accent : C.muted)),
+      labelTextStyle: WidgetStateProperty.resolveWith((st) => TextStyle(fontFamily: 'Tajawal', fontSize: 11, fontWeight: st.contains(WidgetState.selected) ? FontWeight.w900 : FontWeight.w600, color: st.contains(WidgetState.selected) ? C.accent : C.muted)),
     ),
-    snackBarTheme: const SnackBarThemeData(contentTextStyle: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: C.card,
+      modalBackgroundColor: C.card,
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: C.card,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+    ),
+    cardTheme: CardThemeData(color: C.card, surfaceTintColor: Colors.transparent, elevation: 0),
+    chipTheme: ChipThemeData(
+      backgroundColor: C.card2,
+      side: BorderSide(color: C.line),
+      shape: const StadiumBorder(),
+      labelStyle: TextStyle(fontFamily: 'Tajawal', fontWeight: FontWeight.w700, color: C.text),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      contentTextStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontFamily: 'Tajawal'),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
   );
 }
 
@@ -1105,15 +1261,30 @@ String qtyText(num v) => _fmt(v);
 String dateText(DateTime d) => '${d.year}/${_p2(d.month)}/${_p2(d.day)}  ${_p2(d.hour)}:${_p2(d.minute)}';
 String dayKey(DateTime d) => '${d.year}-${_p2(d.month)}-${_p2(d.day)}';
 
+SnackBar _snack(String m) {
+  final bad = RegExp(r'تعذّر|تعذر|خطأ|فشل|غير صحيح|غير متاح|ممنوع|لا يوجد|لا يمكن').hasMatch(m);
+  final ok = !bad && (m.contains('✓') || m.startsWith('تم'));
+  final col = bad ? const Color(0xFFB3261E) : (ok ? const Color(0xFF1E7F4F) : (C.isDark ? C.card2 : C.dark));
+  return SnackBar(
+    content: Row(children: [
+      Icon(bad ? Icons.error_outline_rounded : (ok ? Icons.check_circle_rounded : Icons.info_outline_rounded), color: Colors.white, size: 22),
+      const SizedBox(width: 10),
+      Expanded(child: Text(m.replaceAll('✓', '').trim(), style: const TextStyle(fontWeight: FontWeight.w700, height: 1.4))),
+    ]),
+    behavior: SnackBarBehavior.floating,
+    backgroundColor: col,
+    margin: const EdgeInsets.fromLTRB(14, 0, 14, 16),
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    duration: const Duration(seconds: 3),
+  );
+}
+
 void toast(BuildContext c, String m) {
+  HapticFeedback.selectionClick();
   ScaffoldMessenger.of(c)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(
-      content: Text(m),
-      behavior: SnackBarBehavior.floating,
-      backgroundColor: C.g,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-    ));
+    ..showSnackBar(_snack(m));
 }
 
 Future<bool> confirmDialog(BuildContext c, String msg, {String yes = 'نعم، تأكيد'}) async {
@@ -1141,7 +1312,7 @@ Future<void> showSheet(BuildContext c, Widget Function(BuildContext) builder) {
     context: c,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: Colors.white,
+    backgroundColor: C.card,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
     builder: (ctx) => Padding(
       padding: EdgeInsets.fromLTRB(18, 14, 18, MediaQuery.of(ctx).viewInsets.bottom + 18),
@@ -1188,10 +1359,10 @@ class LuxCard extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: C.card,
         borderRadius: BorderRadius.circular(22),
         border: Border.all(color: C.line),
-        boxShadow: [BoxShadow(color: C.g.withOpacity(.08), blurRadius: 24, offset: const Offset(0, 10))],
+        boxShadow: C.isDark ? null : [BoxShadow(color: C.g.withOpacity(.08), blurRadius: 24, offset: const Offset(0, 10))],
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(21),
@@ -1222,7 +1393,7 @@ class TopBox extends StatelessWidget {
     this.padding = const EdgeInsets.all(12),
     this.gradient,
     this.bg = const Color(0xFFFBFDFB),
-    this.borderColor = C.line,
+    this.borderColor = CL.line,
   });
   @override
   Widget build(BuildContext context) => Container(
@@ -1250,10 +1421,10 @@ class StatTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: C.card,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: C.line),
-          boxShadow: [BoxShadow(color: C.g.withOpacity(.07), blurRadius: 20, offset: const Offset(0, 8))],
+          boxShadow: C.isDark ? null : [BoxShadow(color: C.g.withOpacity(.07), blurRadius: 20, offset: const Offset(0, 8))],
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(19),
@@ -1263,7 +1434,7 @@ class StatTile extends StatelessWidget {
               child: Row(children: [
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Text(t, style: const TextStyle(color: C.muted, fontSize: 11, fontWeight: FontWeight.w800)),
+                    Text(t, style: TextStyle(color: C.muted, fontSize: 11, fontWeight: FontWeight.w800)),
                     const SizedBox(height: 4),
                     FittedBox(fit: BoxFit.scaleDown, child: Text(v, style: TextStyle(color: C.g, fontSize: 20, fontWeight: FontWeight.w900))),
                   ]),
@@ -1290,9 +1461,14 @@ class Empty extends StatelessWidget {
         padding: const EdgeInsets.all(30),
         child: Center(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, size: 52, color: C.muted.withOpacity(.5)),
-            const SizedBox(height: 10),
-            Text(text, style: const TextStyle(color: C.muted, fontWeight: FontWeight.w700)),
+            Container(
+              width: 84,
+              height: 84,
+              decoration: BoxDecoration(color: C.tint, shape: BoxShape.circle),
+              child: Icon(icon, size: 40, color: C.g.withOpacity(.75)),
+            ),
+            const SizedBox(height: 14),
+            Text(text, textAlign: TextAlign.center, style: TextStyle(color: C.muted, fontWeight: FontWeight.w700, height: 1.6)),
           ]),
         ),
       );
@@ -1333,7 +1509,7 @@ class Avatar extends StatelessWidget {
         decoration: BoxDecoration(shape: BoxShape.circle, gradient: C.goldGradient),
         child: Container(
           padding: const EdgeInsets.all(2),
-          decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
+          decoration: BoxDecoration(shape: BoxShape.circle, color: C.card),
           child: ImgBox(path, size: size, circle: true, fallback: fallback),
         ),
       );
@@ -1364,7 +1540,9 @@ class LuxButton extends StatelessWidget {
   const LuxButton(this.label, this.icon, this.onTap, {super.key, this.colors, this.fg = Colors.white});
   List<Color> get _cols => colors ?? [C.g, C.accent];
   @override
-  Widget build(BuildContext context) => Opacity(
+  Widget build(BuildContext context) => Pressable(
+        enabled: onTap != null,
+        child: Opacity(
         opacity: onTap == null ? .5 : 1,
         child: Material(
           color: Colors.transparent,
@@ -1376,19 +1554,161 @@ class LuxButton extends StatelessWidget {
             ),
             child: InkWell(
               borderRadius: BorderRadius.circular(16),
-              onTap: onTap,
+              onTap: onTap == null
+                  ? null
+                  : () {
+                      HapticFeedback.selectionClick();
+                      onTap!();
+                    },
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+                padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 14),
                 child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                   Icon(icon, color: fg, size: 20),
                   const SizedBox(width: 8),
-                  Flexible(child: Text(label, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg, fontWeight: FontWeight.w900, fontSize: 13))),
+                  Flexible(child: Text(label, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg, fontWeight: FontWeight.w900, fontSize: 14))),
                 ]),
               ),
             ),
           ),
         ),
+        ),
       );
+}
+
+/// يمنح أي عنصر استجابة ضغط خفيفة (تصغير بسيط)
+class Pressable extends StatefulWidget {
+  final Widget child;
+  final bool enabled;
+  const Pressable({super.key, required this.child, this.enabled = true});
+  @override
+  State<Pressable> createState() => _PressableState();
+}
+
+class _PressableState extends State<Pressable> {
+  bool down = false;
+  @override
+  Widget build(BuildContext context) => Listener(
+        onPointerDown: (_) {
+          if (widget.enabled) setState(() => down = true);
+        },
+        onPointerUp: (_) => setState(() => down = false),
+        onPointerCancel: (_) => setState(() => down = false),
+        child: AnimatedScale(scale: down ? .965 : 1, duration: const Duration(milliseconds: 110), curve: Curves.easeOut, child: widget.child),
+      );
+}
+
+/// ظهور تدريجي مع انزلاق خفيف (للبطاقات والقوائم)
+class Appear extends StatefulWidget {
+  final Widget child;
+  final int delay;
+  const Appear({super.key, required this.child, this.delay = 0});
+  @override
+  State<Appear> createState() => _AppearState();
+}
+
+class _AppearState extends State<Appear> {
+  bool shown = false;
+  @override
+  void initState() {
+    super.initState();
+    Future.delayed(Duration(milliseconds: widget.delay), () {
+      if (mounted) setState(() => shown = true);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedOpacity(
+        opacity: shown ? 1 : 0,
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.easeOut,
+        child: AnimatedSlide(offset: shown ? Offset.zero : const Offset(0, .05), duration: const Duration(milliseconds: 380), curve: Curves.easeOutCubic, child: widget.child),
+      );
+}
+
+/// هيكل تحميل نابض بدل الدائرة الدوّارة
+class Skeleton extends StatefulWidget {
+  final double? width;
+  final double height;
+  final double radius;
+  const Skeleton({super.key, this.width, this.height = 16, this.radius = 12});
+  @override
+  State<Skeleton> createState() => _SkeletonState();
+}
+
+class _SkeletonState extends State<Skeleton> with SingleTickerProviderStateMixin {
+  late final AnimationController c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat(reverse: true);
+  @override
+  void dispose() {
+    c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: c,
+        builder: (_, __) => Container(
+          width: widget.width,
+          height: widget.height,
+          decoration: BoxDecoration(color: Color.lerp(C.line, C.card2, c.value), borderRadius: BorderRadius.circular(widget.radius)),
+        ),
+      );
+}
+
+/// قائمة هياكل تحميل
+class SkeletonList extends StatelessWidget {
+  final int count;
+  final double height;
+  const SkeletonList({super.key, this.count = 5, this.height = 84});
+  @override
+  Widget build(BuildContext context) => ListView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(14),
+        children: [
+          for (var i = 0; i < count; i++)
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: C.card, borderRadius: BorderRadius.circular(22), border: Border.all(color: C.line)),
+              child: Row(children: [
+                const Skeleton(width: 56, height: 56, radius: 16),
+                const SizedBox(width: 12),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: const [Skeleton(height: 14, width: 160), SizedBox(height: 10), Skeleton(height: 12)])),
+              ]),
+            ),
+        ],
+      );
+}
+
+/// اختيار المظهر: تلقائي / فاتح / داكن
+class ThemeModeCard extends StatefulWidget {
+  const ThemeModeCard({super.key});
+  @override
+  State<ThemeModeCard> createState() => _ThemeModeCardState();
+}
+
+class _ThemeModeCardState extends State<ThemeModeCard> {
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Icon(Icons.dark_mode_rounded, color: C.accent),
+          const SizedBox(width: 8),
+          const Text('المظهر', style: TextStyle(fontWeight: FontWeight.w900)),
+        ]),
+        const SizedBox(height: 10),
+        SegmentedButton<String>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: 'system', label: Text('تلقائي'), icon: Icon(Icons.brightness_auto_rounded, size: 18)),
+            ButtonSegment(value: 'light', label: Text('فاتح'), icon: Icon(Icons.light_mode_rounded, size: 18)),
+            ButtonSegment(value: 'dark', label: Text('داكن'), icon: Icon(Icons.dark_mode_rounded, size: 18)),
+          ],
+          selected: {UiPrefs.mode},
+          onSelectionChanged: (v) async {
+            await UiPrefs.set(v.first);
+            if (mounted) setState(() {});
+          },
+        ),
+      ]);
 }
 
 /// حقل اختيار صورة (معرض / كاميرا / رابط) مع معاينة
@@ -1423,7 +1743,7 @@ class ImagePickField extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: const Color(0xFFFBFDFB), borderRadius: BorderRadius.circular(18), border: Border.all(color: C.line)),
+      decoration: BoxDecoration(color: C.card2, borderRadius: BorderRadius.circular(18), border: Border.all(color: C.line)),
       child: Row(children: [
         circle ? Avatar(value, size: size, fallback: fallback) : ImgBox(value, size: size, fallback: fallback),
         const SizedBox(width: 12),
@@ -1514,12 +1834,7 @@ final GlobalKey<ScaffoldMessengerState> messengerKey = GlobalKey<ScaffoldMesseng
 void toastGlobal(String m) {
   messengerKey.currentState
     ?..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(
-      content: Text(m),
-      behavior: SnackBarBehavior.floating,
-      backgroundColor: C.g,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-    ));
+    ..showSnackBar(_snack(m));
 }
 
 /// تنبيه صوتي واهتزاز عند وصول شيء مهم
@@ -3714,7 +4029,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 constraints: const BoxConstraints(maxWidth: 430),
                 padding: const EdgeInsets.all(28),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: C.card,
                   borderRadius: BorderRadius.circular(30),
                   boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 60, offset: Offset(0, 24))],
                 ),
@@ -3722,7 +4037,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   Avatar(s.settings.logoPath, size: 100, fallback: Icons.eco_rounded),
                   const SizedBox(height: 14),
                   Text(s.settings.storeName, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: C.g)),
-                  const Text('مكرونة مخلوطة .. طعم يرضيك', style: TextStyle(color: C.muted, fontWeight: FontWeight.w700, fontSize: 13)),
+                  Text('مكرونة مخلوطة .. طعم يرضيك', style: TextStyle(color: C.muted, fontWeight: FontWeight.w700, fontSize: 13)),
                   const SizedBox(height: 18),
                   SegmentedButton<bool>(
                     showSelectedIcon: false,
@@ -3889,7 +4204,7 @@ class DashboardPage extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('#${o.id} — ${s.customer(o.customerId)?.name ?? '-'}', style: const TextStyle(fontWeight: FontWeight.w900)),
                 const SizedBox(height: 3),
-                Text('${s.captain(o.captainId)?.name ?? '-'} • ${dateText(o.date)}', style: const TextStyle(color: C.muted, fontSize: 11)),
+                Text('${s.captain(o.captainId)?.name ?? '-'} • ${dateText(o.date)}', style: TextStyle(color: C.muted, fontSize: 11)),
               ]),
             ),
             Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -3989,8 +4304,8 @@ class _OrdersPageState extends State<OrdersPage> {
           Text(money(o.total), style: const TextStyle(fontWeight: FontWeight.w900, color: C.g2)),
         ]),
         const SizedBox(height: 4),
-        Text('${c?.phone ?? '-'} • ${cap?.name ?? '-'}', style: const TextStyle(color: C.muted, fontSize: 11)),
-        Text(dateText(o.date), style: const TextStyle(color: C.muted, fontSize: 11)),
+        Text('${c?.phone ?? '-'} • ${cap?.name ?? '-'}', style: TextStyle(color: C.muted, fontSize: 11)),
+        Text(dateText(o.date), style: TextStyle(color: C.muted, fontSize: 11)),
         const SizedBox(height: 8),
         Row(children: [
           Flexible(child: Badge2(paymentLabel(o.method), o.method == 'prepaid' ? C.g2 : C.orange)),
@@ -4246,7 +4561,7 @@ class _OrderFormPageState extends State<OrderFormPage> {
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(l.p.name, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
                       if (l.note.isNotEmpty) Text('ملاحظة: ${l.note}', style: const TextStyle(color: C.orange, fontSize: 11, fontWeight: FontWeight.w700)),
-                      Text('${money(l.price)} / ${unitName(l.p.unit)}', style: const TextStyle(color: C.muted, fontSize: 10)),
+                      Text('${money(l.price)} / ${unitName(l.p.unit)}', style: TextStyle(color: C.muted, fontSize: 10)),
                       const SizedBox(height: 2),
                       Text(money(l.price * l.qty * unitFactor(l.p.unit)), style: const TextStyle(color: C.g2, fontWeight: FontWeight.w900)),
                     ]),
@@ -4339,7 +4654,7 @@ class _OrderFormPageState extends State<OrderFormPage> {
                   TextField(controller: paid, keyboardType: numType, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'المبلغ المدفوع مقدماً')),
                 ],
                 const SizedBox(height: 8),
-                Text(note, style: const TextStyle(color: C.muted, fontSize: 12)),
+                Text(note, style: TextStyle(color: C.muted, fontSize: 12)),
               ]),
             ),
             Container(
@@ -4615,13 +4930,13 @@ class InvoiceCard extends StatelessWidget {
 
       Widget info(String t, List<List<String>> rows) => TopBox(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(t, style: TextStyle(fontWeight: FontWeight.w900, color: C.g, fontSize: 13)),
+              Text(t, style: TextStyle(fontWeight: FontWeight.w900, color: C.pG, fontSize: 13)),
               const SizedBox(height: 6),
               for (final r in rows)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 2),
                   child: Text.rich(TextSpan(children: [
-                    TextSpan(text: '${r[0]}: ', style: TextStyle(color: C.muted, fontSize: fs - 1)),
+                    TextSpan(text: '${r[0]}: ', style: TextStyle(color: CL.muted, fontSize: fs - 1)),
                     TextSpan(text: r[1], style: TextStyle(fontWeight: FontWeight.w800, fontSize: fs)),
                   ])),
                 ),
@@ -4640,7 +4955,7 @@ class InvoiceCard extends StatelessWidget {
 
       Widget payBox() => TopBox(
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('تفاصيل السداد', style: TextStyle(fontWeight: FontWeight.w900, color: C.g, fontSize: 13)),
+              Text('تفاصيل السداد', style: TextStyle(fontWeight: FontWeight.w900, color: C.pG, fontSize: 13)),
               const SizedBox(height: 4),
               sumRow('حالة الدفع', o.method == 'prepaid' ? 'تم الدفع بالكامل' : o.method == 'credit' ? 'آجل (دَين على العميل)' : o.method == 'partial' ? 'مدفوع جزئياً' : 'الدفع عند الاستلام'),
               sumRow('المبلغ المدفوع', money(o.paidAmount)),
@@ -4650,7 +4965,7 @@ class InvoiceCard extends StatelessWidget {
 
       Widget sumBox() => TopBox(
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('ملخص الفاتورة', style: TextStyle(fontWeight: FontWeight.w900, color: C.g, fontSize: 13)),
+              Text('ملخص الفاتورة', style: TextStyle(fontWeight: FontWeight.w900, color: C.pG, fontSize: 13)),
               const SizedBox(height: 4),
               sumRow('مجموع الأصناف', money(o.subtotal)),
               sumRow('الخصم', money(o.discount)),
@@ -4658,7 +4973,7 @@ class InvoiceCard extends StatelessWidget {
               Container(
                 margin: const EdgeInsets.only(top: 6),
                 padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(gradient: LinearGradient(colors: [C.dark, C.mid]), borderRadius: BorderRadius.circular(12), border: Border.all(color: C.gold)),
+                decoration: BoxDecoration(gradient: LinearGradient(colors: [C.pDark, C.pMid]), borderRadius: BorderRadius.circular(12), border: Border.all(color: C.gold)),
                 child: Row(children: [
                   const Text('الإجمالي', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12)),
                   const Spacer(),
@@ -4681,12 +4996,12 @@ class InvoiceCard extends StatelessWidget {
       Widget itemsView() {
         if (narrow) {
           return Container(
-            decoration: BoxDecoration(border: Border.all(color: C.line), borderRadius: BorderRadius.circular(14)),
+            decoration: BoxDecoration(border: Border.all(color: CL.line), borderRadius: BorderRadius.circular(14)),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(13),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Container(
-                  color: C.g,
+                  color: C.pG,
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                   child: const Row(children: [
                     Text('الأصناف', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12)),
@@ -4705,10 +5020,10 @@ class InvoiceCard extends StatelessWidget {
                           Text(o.items[i].name, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
                           if (o.items[i].note.isNotEmpty) Text('ملاحظة: ${o.items[i].note}', style: const TextStyle(color: C.orange, fontSize: 11, fontWeight: FontWeight.w700)),
                           const SizedBox(height: 2),
-                          Text('${qtyText(o.items[i].qty)} ${unitShort(o.items[i].unit)} × ${money(o.items[i].price)}', style: const TextStyle(color: C.muted, fontSize: 11)),
+                          Text('${qtyText(o.items[i].qty)} ${unitShort(o.items[i].unit)} × ${money(o.items[i].price)}', style: TextStyle(color: CL.muted, fontSize: 11)),
                         ]),
                       ),
-                      Text(money(o.items[i].lineTotal), style: TextStyle(fontWeight: FontWeight.w900, color: C.g, fontSize: 13)),
+                      Text(money(o.items[i].lineTotal), style: TextStyle(fontWeight: FontWeight.w900, color: C.pG, fontSize: 13)),
                     ]),
                   ),
               ]),
@@ -4717,7 +5032,7 @@ class InvoiceCard extends StatelessWidget {
         }
         Widget cell(String t, {bool head = false, bool bold = false}) => Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 11),
-              child: Text(t, style: TextStyle(fontSize: 11, color: head ? Colors.white : C.text, fontWeight: (head || bold) ? FontWeight.w900 : FontWeight.w500)),
+              child: Text(t, style: TextStyle(fontSize: 11, color: head ? Colors.white : CL.text, fontWeight: (head || bold) ? FontWeight.w900 : FontWeight.w500)),
             );
         return ClipRRect(
           borderRadius: BorderRadius.circular(12),
@@ -4725,7 +5040,7 @@ class InvoiceCard extends StatelessWidget {
             columnWidths: const {0: FlexColumnWidth(3), 1: FlexColumnWidth(2), 2: FlexColumnWidth(1.4), 3: FlexColumnWidth(1.4), 4: FlexColumnWidth(2)},
             children: [
               TableRow(
-                decoration: BoxDecoration(color: C.g, border: Border(bottom: BorderSide(color: C.gold, width: 2))),
+                decoration: BoxDecoration(color: C.pG, border: Border(bottom: BorderSide(color: C.gold, width: 2))),
                 children: [for (final h in ['الصنف', 'السعر', 'الكمية', 'الوحدة', 'الإجمالي']) cell(h, head: true)],
               ),
               for (var i = 0; i < o.items.length; i++)
@@ -4746,7 +5061,7 @@ class InvoiceCard extends StatelessWidget {
 
       final headerBadge = Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-        decoration: BoxDecoration(gradient: LinearGradient(colors: [C.dark, C.mid]), borderRadius: BorderRadius.circular(12), border: Border.all(color: C.gold)),
+        decoration: BoxDecoration(gradient: LinearGradient(colors: [C.pDark, C.pMid]), borderRadius: BorderRadius.circular(12), border: Border.all(color: C.gold)),
         child: const Text('فاتورة بيع', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12)),
       );
 
@@ -4756,7 +5071,7 @@ class InvoiceCard extends StatelessWidget {
           color: Colors.white,
           borderRadius: BorderRadius.circular(22),
           border: Border.all(color: const Color(0xFFD8E4DC)),
-          boxShadow: [BoxShadow(color: C.dark.withOpacity(.14), blurRadius: 30, offset: const Offset(0, 12))],
+          boxShadow: [BoxShadow(color: C.pDark.withOpacity(.14), blurRadius: 30, offset: const Offset(0, 12))],
         ),
         child: Stack(children: [
           Positioned.fill(
@@ -4766,16 +5081,16 @@ class InvoiceCard extends StatelessWidget {
             Container(height: 10, decoration: BoxDecoration(gradient: C.goldGradient)),
             Container(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-              decoration: BoxDecoration(gradient: LinearGradient(colors: [C.tint, Colors.white, C.goldTint])),
+              decoration: BoxDecoration(gradient: LinearGradient(colors: [C.pTint, Colors.white, C.pGoldTint])),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Row(children: [
                   Avatar(s.logoPath, size: narrow ? 52 : 58, fallback: Icons.eco_rounded),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(s.storeName, style: TextStyle(fontSize: narrow ? 20 : 22, fontWeight: FontWeight.w900, color: C.g)),
-                      if (s.storeAddress.isNotEmpty) Text(s.storeAddress, style: const TextStyle(fontSize: 10, color: C.muted)),
-                      if (s.storePhone.isNotEmpty) Text(s.storePhone, style: const TextStyle(fontSize: 10, color: C.muted)),
+                      Text(s.storeName, style: TextStyle(fontSize: narrow ? 20 : 22, fontWeight: FontWeight.w900, color: C.pG)),
+                      if (s.storeAddress.isNotEmpty) Text(s.storeAddress, style: TextStyle(fontSize: 10, color: CL.muted)),
+                      if (s.storePhone.isNotEmpty) Text(s.storePhone, style: TextStyle(fontSize: 10, color: CL.muted)),
                     ]),
                   ),
                   if (!narrow) headerBadge,
@@ -4784,7 +5099,7 @@ class InvoiceCard extends StatelessWidget {
               ]),
             ),
             Container(
-              color: C.dark,
+              color: C.pDark,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
               child: Wrap(spacing: 18, runSpacing: 4, children: [
                 metaItem('رقم الفاتورة', '#${o.id}'),
@@ -4804,14 +5119,14 @@ class InvoiceCard extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(14, 14, 14, 4),
               child: TopBox(
                 padding: const EdgeInsets.all(14),
-                gradient: LinearGradient(colors: [C.tint, Colors.white, C.goldTint]),
+                gradient: LinearGradient(colors: [C.pTint, Colors.white, C.pGoldTint]),
                 borderColor: const Color(0xFFD9E5C7),
                 child: Column(children: [
-                  Text(due == 0 ? (o.method == 'credit' ? 'طلب آجل — يُقيَّد على حساب العميل' : 'الطلب مدفوع بالكامل — لا يوجد مبلغ مطلوب') : 'المبلغ المتبقي عند الاستلام', style: TextStyle(fontWeight: FontWeight.w900, color: C.g, fontSize: 13)),
+                  Text(due == 0 ? (o.method == 'credit' ? 'طلب آجل — يُقيَّد على حساب العميل' : 'الطلب مدفوع بالكامل — لا يوجد مبلغ مطلوب') : 'المبلغ المتبقي عند الاستلام', style: TextStyle(fontWeight: FontWeight.w900, color: C.pG, fontSize: 13)),
                   const SizedBox(height: 4),
-                  FittedBox(fit: BoxFit.scaleDown, child: Text(money(due), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: C.dark))),
+                  FittedBox(fit: BoxFit.scaleDown, child: Text(money(due), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: C.pDark))),
                   Text(due == 0 ? (o.method == 'credit' ? 'لا يحصّل الكابتن أي مبلغ' : 'شامل قيمة الأصناف ورسوم التوصيل') : 'يشمل المبلغ المتبقي رسوم التوصيل',
-                      textAlign: TextAlign.center, style: const TextStyle(fontSize: 10, color: C.muted)),
+                      textAlign: TextAlign.center, style: TextStyle(fontSize: 10, color: CL.muted)),
                 ]),
               ),
             ),
@@ -4820,16 +5135,16 @@ class InvoiceCard extends StatelessWidget {
               Container(
                 margin: const EdgeInsets.fromLTRB(14, 0, 14, 12),
                 padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: C.goldTint, borderRadius: BorderRadius.circular(12), border: Border.all(color: C.goldPale)),
+                decoration: BoxDecoration(color: C.pGoldTint, borderRadius: BorderRadius.circular(12), border: Border.all(color: C.goldPale)),
                 child: Text('ملاحظات الطلب: ${o.notes}', style: TextStyle(fontSize: fs)),
               ),
             Container(
               padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(color: C.tint, border: Border(top: BorderSide(color: Color(0xFFDCE7DF)))),
+              decoration: BoxDecoration(color: C.pTint, border: Border(top: BorderSide(color: Color(0xFFDCE7DF)))),
               child: Column(children: [
-                Text('شكراً لثقتكم واختياركم ${s.storeName} ♥', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w900, color: C.g, fontSize: 13)),
-                const Text('نسعد بخدمتكم دائماً', style: TextStyle(color: C.muted, fontSize: 11)),
-                if (s.storePhone.isNotEmpty) Text('للتواصل: ${s.storePhone}', style: const TextStyle(color: C.muted, fontSize: 11)),
+                Text('شكراً لثقتكم واختياركم ${s.storeName} ♥', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w900, color: C.pG, fontSize: 13)),
+                Text('نسعد بخدمتكم دائماً', style: TextStyle(color: CL.muted, fontSize: 11)),
+                if (s.storePhone.isNotEmpty) Text('للتواصل: ${s.storePhone}', style: TextStyle(color: CL.muted, fontSize: 11)),
               ]),
             ),
           ]),
@@ -4957,7 +5272,7 @@ class _ProductsPageState extends State<ProductsPage> {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
           title: Text('مخزون: ${p.name}'),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text('الحالي: ${qtyText(p.stock)} ${unitShort(p.unit)}', style: const TextStyle(color: C.muted)),
+            Text('الحالي: ${qtyText(p.stock)} ${unitShort(p.unit)}', style: TextStyle(color: C.muted)),
             const SizedBox(height: 12),
             SegmentedButton<String>(
               segments: const [
@@ -5141,7 +5456,7 @@ class _CustomersPageState extends State<CustomersPage> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(c.name, style: const TextStyle(fontWeight: FontWeight.w900)),
-              Text(c.phone, style: const TextStyle(color: C.muted, fontSize: 12)),
+              Text(c.phone, style: TextStyle(color: C.muted, fontSize: 12)),
             ]),
           ),
           Badge2('$count طلب', C.g2),
@@ -5151,14 +5466,14 @@ class _CustomersPageState extends State<CustomersPage> {
         ]),
         const SizedBox(height: 8),
         Row(children: [
-          const Icon(Icons.location_on_outlined, size: 16, color: C.muted),
+          Icon(Icons.location_on_outlined, size: 16, color: C.muted),
           const SizedBox(width: 4),
           Expanded(child: Text(c.address.isEmpty ? '-' : c.address, style: const TextStyle(fontSize: 12))),
         ]),
         if (c.notes.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 4),
-            child: Text('ملاحظات: ${c.notes}', style: const TextStyle(color: C.muted, fontSize: 12)),
+            child: Text('ملاحظات: ${c.notes}', style: TextStyle(color: C.muted, fontSize: 12)),
           ),
         const Divider(height: 18),
         Wrap(children: [
@@ -5257,7 +5572,7 @@ class _CustomerFormState extends State<_CustomerForm> {
   Widget _locBox() => Container(
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: const Color(0xFFFBFDFB), borderRadius: BorderRadius.circular(18), border: Border.all(color: C.line)),
+        decoration: BoxDecoration(color: C.card2, borderRadius: BorderRadius.circular(18), border: Border.all(color: C.line)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
             Icon(Icons.location_on_rounded, color: lat == null ? C.muted : C.g2),
@@ -5316,7 +5631,7 @@ class _CustomerFormState extends State<_CustomerForm> {
               ),
           ]),
           const SizedBox(height: 6),
-          const Text('الأسهل: اطلب من العميل إرسال موقعه في واتساب، ثم اضغط مطولاً على الرسالة ← نسخ، والصق الرابط هنا.',
+          Text('الأسهل: اطلب من العميل إرسال موقعه في واتساب، ثم اضغط مطولاً على الرسالة ← نسخ، والصق الرابط هنا.',
               style: TextStyle(color: C.muted, fontSize: 11, height: 1.5)),
         ]),
       );
@@ -5393,7 +5708,7 @@ class CaptainsPage extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(c.name, style: const TextStyle(fontWeight: FontWeight.w900)),
-              Text(c.phone, style: const TextStyle(color: C.muted, fontSize: 12)),
+              Text(c.phone, style: TextStyle(color: C.muted, fontSize: 12)),
             ]),
           ),
           Switch(value: c.available, activeColor: C.accent, onChanged: (_) => context.read<AppStore>().toggleCaptain(c.id)),
@@ -5454,7 +5769,7 @@ class CaptainsPage extends StatelessWidget {
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(color: col.withOpacity(.08), borderRadius: BorderRadius.circular(14)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(t, style: const TextStyle(color: C.muted, fontSize: 11, fontWeight: FontWeight.w700)),
+          Text(t, style: TextStyle(color: C.muted, fontSize: 11, fontWeight: FontWeight.w700)),
           const SizedBox(height: 2),
           FittedBox(fit: BoxFit.scaleDown, child: Text(v, style: TextStyle(color: col, fontWeight: FontWeight.w900, fontSize: 16))),
         ]),
@@ -5504,13 +5819,13 @@ class CaptainLedgerPage extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: C.card,
                 borderRadius: BorderRadius.circular(24),
                 border: Border.all(color: C.purple.withOpacity(.45), width: 1.5),
                 boxShadow: [BoxShadow(color: C.purple.withOpacity(.08), blurRadius: 18, offset: const Offset(0, 8))],
               ),
               child: Column(children: [
-                const Text('مستحق للكابتن عند المحل (أجرة توصيل + مشتريات خارجية)', textAlign: TextAlign.center, style: TextStyle(color: C.muted, fontWeight: FontWeight.w800, fontSize: 12)),
+                Text('مستحق للكابتن عند المحل (أجرة توصيل + مشتريات خارجية)', textAlign: TextAlign.center, style: TextStyle(color: C.muted, fontWeight: FontWeight.w800, fontSize: 12)),
                 const SizedBox(height: 4),
                 Text(money(b.creditDue), style: const TextStyle(color: C.purple, fontSize: 26, fontWeight: FontWeight.w900)),
                 const SizedBox(height: 12),
@@ -5565,7 +5880,7 @@ class CaptainLedgerPage extends StatelessWidget {
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text('#${o.id} — ${s.customer(o.customerId)?.name ?? '-'}', style: const TextStyle(fontWeight: FontWeight.w900)),
-                      Text('${dateText(o.date)} • طلب مدفوع بالكامل', style: const TextStyle(color: C.muted, fontSize: 11)),
+                      Text('${dateText(o.date)} • طلب مدفوع بالكامل', style: TextStyle(color: C.muted, fontSize: 11)),
                     ]),
                   ),
                   Text(money(o.captainCredit), style: const TextStyle(color: C.purple, fontWeight: FontWeight.w900)),
@@ -5581,7 +5896,7 @@ class CaptainLedgerPage extends StatelessWidget {
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text('#${o.id} — ${s.customer(o.customerId)?.name ?? '-'}', style: const TextStyle(fontWeight: FontWeight.w900)),
-                      Text(dateText(o.date), style: const TextStyle(color: C.muted, fontSize: 11)),
+                      Text(dateText(o.date), style: TextStyle(color: C.muted, fontSize: 11)),
                     ]),
                   ),
                   Text(money(o.goodsDue), style: const TextStyle(color: C.red, fontWeight: FontWeight.w900)),
@@ -5599,7 +5914,7 @@ class CaptainLedgerPage extends StatelessWidget {
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(x.type == 'captain_paid' ? 'سدّد الكابتن للمحل' : 'دفع المحل للكابتن', style: const TextStyle(fontWeight: FontWeight.w900)),
-                      Text('${dateText(x.date)}${x.note.isEmpty ? '' : ' • ${x.note}'}', style: const TextStyle(color: C.muted, fontSize: 11)),
+                      Text('${dateText(x.date)}${x.note.isEmpty ? '' : ' • ${x.note}'}', style: TextStyle(color: C.muted, fontSize: 11)),
                     ]),
                   ),
                   Text(money(x.amount), style: const TextStyle(color: C.g2, fontWeight: FontWeight.w900)),
@@ -5612,7 +5927,7 @@ class CaptainLedgerPage extends StatelessWidget {
   }
 
   Widget _kv(String k, String v) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(k, style: const TextStyle(color: C.muted, fontSize: 11)),
+        Text(k, style: TextStyle(color: C.muted, fontSize: 11)),
         const SizedBox(height: 2),
         Text(v, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
       ]);
@@ -5635,7 +5950,7 @@ class CaptainLedgerPage extends StatelessWidget {
           Badge2(p.closed ? 'مغلق' : 'قيد التنفيذ', col),
         ]),
         const SizedBox(height: 2),
-        Text(dateText(p.date), style: const TextStyle(color: C.muted, fontSize: 11)),
+        Text(dateText(p.date), style: TextStyle(color: C.muted, fontSize: 11)),
         const SizedBox(height: 10),
         Row(children: [
           Expanded(child: _kv('سُلّم للكابتن', money(p.given))),
@@ -5643,7 +5958,7 @@ class CaptainLedgerPage extends StatelessWidget {
         ]),
         const SizedBox(height: 8),
         Text(result, style: TextStyle(color: col, fontWeight: FontWeight.w800, fontSize: 12)),
-        if (p.note.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text('ملاحظات: ${p.note}', style: const TextStyle(color: C.muted, fontSize: 11))),
+        if (p.note.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text('ملاحظات: ${p.note}', style: TextStyle(color: C.muted, fontSize: 11))),
         const Divider(height: 18),
         Wrap(children: [
           TextButton.icon(
@@ -5721,7 +6036,7 @@ class _CaptainAccountSheetState extends State<_CaptainAccountSheet> {
       return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         title,
         const SizedBox(height: 12),
-        const Text('فعّل الربط السحابي أولاً من الإعدادات ← الربط السحابي، ثم ارجع هنا لإنشاء حساب الكابتن.', style: TextStyle(color: C.muted)),
+        Text('فعّل الربط السحابي أولاً من الإعدادات ← الربط السحابي، ثم ارجع هنا لإنشاء حساب الكابتن.', style: TextStyle(color: C.muted)),
         const SizedBox(height: 12),
       ]);
     }
@@ -5761,7 +6076,7 @@ class _CaptainAccountSheetState extends State<_CaptainAccountSheet> {
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       title,
       const SizedBox(height: 12),
-      const Text('أنشئ لهذا الكابتن اسم دخول وكلمة مرور ليدخل بهما من تطبيقه ويرى طلباته.', style: TextStyle(color: C.muted, fontSize: 12)),
+      Text('أنشئ لهذا الكابتن اسم دخول وكلمة مرور ليدخل بهما من تطبيقه ويرى طلباته.', style: TextStyle(color: C.muted, fontSize: 12)),
       const SizedBox(height: 12),
       inp('اسم الدخول (حروف إنجليزية وأرقام، مثال: osama)', login),
       inp('كلمة المرور (6 أحرف على الأقل)', pw),
@@ -5917,105 +6232,28 @@ class _SettingsPageState extends State<SettingsPage> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 700),
         child: ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 100), children: [
-          const PageHead('الملف الشخصي لصاحب المتجر'),
           LuxCard(
-            child: Column(children: [
-              ImagePickField(
-                value: st.settings.ownerImage,
-                label: 'صورتي الشخصية',
-                circle: true,
-                size: 84,
-                maxSide: 400,
-                fallback: Icons.person_rounded,
-                onChanged: (v) {
-                  s.setOwnerImage(v);
-                  if (mounted) toast(context, v == null ? 'تم حذف الصورة' : 'تم تحديث الصورة الشخصية');
-                },
-              ),
-              inp('اسم صاحب المتجر', owner),
-              LuxButton('حفظ الملف الشخصي', Icons.save_rounded, () {
-                s.updateStore(name: name.text.trim(), phone: phone.text.trim(), address: address.text.trim(), ownerName: owner.text.trim());
-                toast(context, 'تم حفظ الملف الشخصي');
-              }),
-            ]),
-          ),
-          const PageHead('بيانات المتجر'),
-          LuxCard(
-            child: Column(children: [
-              ImagePickField(
-                value: st.settings.logoPath,
-                label: 'شعار المتجر',
-                circle: true,
-                size: 84,
-                maxSide: 400,
-                png: true,
-                fallback: Icons.eco_rounded,
-                onChanged: (v) {
-                  s.setLogo(v);
-                  if (mounted) toast(context, v == null ? 'تم حذف الشعار' : 'تم تحديث الشعار');
-                },
-              ),
-              inp('اسم المتجر', name),
-              inp('هاتف المتجر', phone, type: TextInputType.phone),
-              inp('العنوان / الشعار النصي', address, lines: 2),
-              LuxButton('حفظ بيانات المتجر', Icons.save_rounded, () {
-                s.updateStore(name: name.text.trim(), phone: phone.text.trim(), address: address.text.trim(), ownerName: owner.text.trim());
-                toast(context, 'تم حفظ بيانات المتجر');
-              }),
-            ]),
-          ),
-          const PageHead('حسابي والاشتراك'),
-          ListenableBuilder(
-            listenable: cloud,
-            builder: (context, _) {
-              final left = cloud.daysLeft;
-              final sup = cloud.support;
-              return LuxCard(
-                accent: cloud.lockState == 'ok' ? C.g2 : C.orange,
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Text('${cloud.tenant?['name'] ?? kBrandName}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OwnerProfilePage())),
+            child: Row(children: [
+              Avatar(st.settings.ownerImage, size: 60),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(st.settings.ownerName, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+                  Text(st.settings.storeName, style: TextStyle(color: C.muted, fontSize: 12.5)),
                   const SizedBox(height: 4),
-                  Text('الدخول: ${cloud.email ?? ''}', style: const TextStyle(color: C.muted, fontSize: 12)),
-                  Text('الباقة: ${cloud.plan['name'] ?? '—'}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-                  if (cloud.maxOrders > 0) Text('الطلبات هذا الشهر: ${s.ordersThisMonth()} / ${cloud.maxOrders}', style: const TextStyle(fontSize: 12.5, color: C.muted)),
-                  if (cloud.expiresAt != null)
-                    Text('ينتهي الاشتراك: ${dayKey(cloud.expiresAt!)}${left == null ? '' : left >= 0 ? ' (بعد $left يوم)' : ' (منتهٍ)'}',
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: (left ?? 99) <= 7 ? C.orange : C.g2)),
-                  if ('${sup['phone'] ?? ''}'.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text('للتجديد والدعم: ${sup['phone']}', style: const TextStyle(color: C.muted, fontSize: 12)),
-                    ),
-                  const SizedBox(height: 10),
-                  OutlinedButton.icon(
-                    onPressed: () => showSheet(context, (_) => const ChangePwSheet()),
-                    icon: const Icon(Icons.lock_reset_rounded),
-                    label: const Text('تغيير كلمة المرور'),
-                  ),
-                  TextButton.icon(
-                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LegalPage())),
-                    icon: const Icon(Icons.policy_rounded, size: 18),
-                    label: const Text('الشروط وسياسة الخصوصية'),
-                  ),
-                  const SizedBox(height: 8),
-                  TextButton.icon(
-                    onPressed: () async {
-                      if (!await confirmDialog(context, 'تسجيل الخروج من هذا الجهاز؟', yes: 'خروج')) return;
-                      s.stopCloud();
-                      s.flush();
-                      await cloud.logout();
-                    },
-                    icon: const Icon(Icons.logout_rounded, color: C.red),
-                    label: const Text('تسجيل الخروج', style: TextStyle(color: C.red)),
-                  ),
+                  Text('ملفي الشخصي • الاشتراك • المظهر', style: TextStyle(color: C.accent, fontSize: 11.5, fontWeight: FontWeight.w800)),
                 ]),
-              );
-            },
+              ),
+              const Icon(Icons.chevron_left_rounded),
+            ]),
           ),
+          LuxCard(child: const ThemeModeCard()),
+          LuxButton('التحقق من التحديثات', Icons.system_update_alt_rounded, () => checkForUpdate(context)),
           const PageHead('النسخ الاحتياطي'),
           LuxCard(
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              const Text('بياناتك تُحفظ تلقائياً داخل التطبيق. عند حذف التطبيق أو تغيير الهاتف تضيع، فخذ نسخة احتياطية (تشمل الصور) واحتفظ بها في مكان آمن.',
+              Text('بياناتك تُحفظ تلقائياً داخل التطبيق. عند حذف التطبيق أو تغيير الهاتف تضيع، فخذ نسخة احتياطية (تشمل الصور) واحتفظ بها في مكان آمن.',
                   style: TextStyle(color: C.muted, fontSize: 12)),
               const SizedBox(height: 12),
               OutlinedButton.icon(onPressed: _export, icon: const Icon(Icons.upload_file_rounded), label: const Text('تصدير نسخة احتياطية')),
@@ -6042,7 +6280,7 @@ class _SettingsPageState extends State<SettingsPage> {
               accent: cloud.isOwner ? C.g2 : C.orange,
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 if (!cloud.configured)
-                  const Text('لم يُضبط Firebase بعد. عدّل ملف lib/cloud_config.dart بمفتاح المشروع ورابط قاعدة البيانات (انظر ملف firebase_setup.md).',
+                  Text('لم يُضبط Firebase بعد. عدّل ملف lib/cloud_config.dart بمفتاح المشروع ورابط قاعدة البيانات (انظر ملف firebase_setup.md).',
                       style: TextStyle(color: C.muted, fontSize: 12, height: 1.6))
                 else if (cloud.isOwner) ...[
                   Text('متصل بالسحابة ✓\n${cloud.email ?? ''}', style: const TextStyle(fontWeight: FontWeight.w800, height: 1.6)),
@@ -6058,7 +6296,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                   const SizedBox(height: 8),
                   Text(s.lastBackupAt == null ? 'النسخ الاحتياطي التلقائي: يعمل كل 20 دقيقة عند وجود تغييرات' : 'آخر نسخة احتياطية سحابية: ${dateText(s.lastBackupAt!)}',
-                      style: const TextStyle(color: C.muted, fontSize: 11)),
+                      style: TextStyle(color: C.muted, fontSize: 11)),
                   const SizedBox(height: 6),
                   OutlinedButton.icon(
                     onPressed: () async {
@@ -6081,7 +6319,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
 
                 ] else ...[
-                  const Text('فعّل الربط ليرى الكباتن طلباتهم في تطبيقهم، وتصلك تحديثات الحالة منهم.', style: TextStyle(color: C.muted, fontSize: 12, height: 1.6)),
+                  Text('فعّل الربط ليرى الكباتن طلباتهم في تطبيقهم، وتصلك تحديثات الحالة منهم.', style: TextStyle(color: C.muted, fontSize: 12, height: 1.6)),
                   const SizedBox(height: 10),
                   LuxButton('تفعيل الربط السحابي', Icons.cloud_done_rounded, _activate),
                 ],
@@ -6119,7 +6357,7 @@ class _SettingsPageState extends State<SettingsPage> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
         title: const Text('تفعيل الربط السحابي'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('أدخل بريدك الإلكتروني وكلمة مرور (6 أحرف فأكثر). أول مرة يُنشأ الحساب تلقائياً، ولاحقاً استخدم نفس البيانات.', style: TextStyle(fontSize: 12, color: C.muted)),
+          Text('أدخل بريدك الإلكتروني وكلمة مرور (6 أحرف فأكثر). أول مرة يُنشأ الحساب تلقائياً، ولاحقاً استخدم نفس البيانات.', style: TextStyle(fontSize: 12, color: C.muted)),
           const SizedBox(height: 12),
           TextField(controller: em, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'البريد الإلكتروني')),
           const SizedBox(height: 10),
@@ -6291,7 +6529,7 @@ class _HomeShellState extends State<HomeShell> {
               onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WebOrdersPage())),
             ),
           GestureDetector(
-            onTap: () => go(6),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OwnerProfilePage())),
             child: Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Avatar(s.settings.ownerImage, size: 30)),
           ),
           IconButton(
@@ -6308,7 +6546,12 @@ class _HomeShellState extends State<HomeShell> {
           ? null
           : Drawer(
               child: Column(children: [
-                Container(
+                InkWell(
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const OwnerProfilePage()));
+                  },
+                  child: Container(
                   width: double.infinity,
                   padding: const EdgeInsets.fromLTRB(20, 56, 20, 22),
                   decoration: BoxDecoration(gradient: C.brandGradient),
@@ -6326,6 +6569,7 @@ class _HomeShellState extends State<HomeShell> {
                     const SizedBox(height: 8),
                     if (s.settings.storeAddress.isNotEmpty) Text(s.settings.storeAddress, style: const TextStyle(color: Colors.white70, fontSize: 11)),
                   ]),
+                ),
                 ),
                 Expanded(
                   child: ListView(padding: EdgeInsets.zero, children: [
@@ -6347,7 +6591,7 @@ class _HomeShellState extends State<HomeShell> {
       body: Row(children: [
         if (wide)
           NavigationRail(
-            backgroundColor: Colors.white,
+            backgroundColor: C.card,
             selectedIndex: index,
             labelType: NavigationRailLabelType.all,
             onDestinationSelected: go,
@@ -6401,6 +6645,7 @@ Future<void> main() async {
   final raw = await loadPersisted();
   await cloud.load();
   cloud._applyBrand();
+  await UiPrefs.load();
   final store = AppStore()..init(raw);
   await store.migrateImages();
   WidgetsBinding.instance.addObserver(_LifeObserver(store));
@@ -6436,7 +6681,7 @@ class _SplashGateState extends State<_SplashGate> {
   @override
   void initState() {
     super.initState();
-    Future.delayed(const Duration(milliseconds: 1300), () {
+    Future.delayed(const Duration(milliseconds: 1500), () {
       if (mounted) setState(() => done = true);
     });
   }
@@ -6452,17 +6697,28 @@ class _SplashGateState extends State<_SplashGate> {
               key: const ValueKey('splash'),
               body: Container(
                 decoration: BoxDecoration(gradient: C.brandGradient),
-                child: Center(
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Avatar(s.settings.logoPath, size: 110, fallback: Icons.eco_rounded),
-                    const SizedBox(height: 18),
-                    Text(s.settings.storeName, style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w900)),
-                    const SizedBox(height: 6),
-                    if (s.settings.storeAddress.isNotEmpty) Text(s.settings.storeAddress, style: TextStyle(color: C.gold, fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 28),
-                    SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.5, color: C.gold)),
-                  ]),
-                ),
+                child: Stack(children: [
+                  Positioned(top: -90, left: -70, child: Container(width: 260, height: 260, decoration: BoxDecoration(shape: BoxShape.circle, color: C.gold.withOpacity(.07)))),
+                  Positioned(bottom: -110, right: -80, child: Container(width: 320, height: 320, decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withOpacity(.05)))),
+                  Center(
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0, end: 1),
+                      duration: const Duration(milliseconds: 900),
+                      curve: Curves.easeOutBack,
+                      builder: (context, v, child) => Opacity(opacity: v.clamp(0.0, 1.0), child: Transform.scale(scale: .82 + .18 * v, child: child)),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        Avatar(s.settings.logoPath, size: 112, fallback: Icons.eco_rounded),
+                        const SizedBox(height: 20),
+                        Text(s.settings.storeName, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w900)),
+                        const SizedBox(height: 6),
+                        if (s.settings.storeAddress.isNotEmpty) Text(s.settings.storeAddress, style: TextStyle(color: C.gold, fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 34),
+                        SizedBox(width: 120, child: ClipRRect(borderRadius: BorderRadius.circular(9), child: LinearProgressIndicator(minHeight: 4, color: C.gold, backgroundColor: Colors.white24))),
+                      ]),
+                    ),
+                  ),
+                  Positioned(bottom: 26, left: 0, right: 0, child: Text(kBuild > 0 ? 'الإصدار $kBuild' : kBrandName, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white54, fontSize: 11, fontWeight: FontWeight.w700))),
+                ]),
               ),
             ),
     );
@@ -6487,7 +6743,7 @@ Future<void> forcePasswordChange(BuildContext context) async {
           title: const Text('تأمين الحساب'),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              const Text('هذه كلمة مرور مؤقتة. اختر كلمة مرور جديدة قبل المتابعة (8 أحرف فأكثر، حروف وأرقام).', style: TextStyle(fontSize: 12, color: C.muted, height: 1.6)),
+              Text('هذه كلمة مرور مؤقتة. اختر كلمة مرور جديدة قبل المتابعة (8 أحرف فأكثر، حروف وأرقام).', style: TextStyle(fontSize: 12, color: C.muted, height: 1.6)),
               const SizedBox(height: 12),
               TextField(controller: old, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور المؤقتة')),
               const SizedBox(height: 10),
@@ -6532,7 +6788,6 @@ class SaladBarApp extends StatelessWidget {
     return ListenableBuilder(
       listenable: cloud,
       builder: (context, _) => MaterialApp(
-      key: ValueKey('app${C.rev}'),
       debugShowCheckedModeBanner: false,
       title: kBrandName,
       theme: buildTheme(),
@@ -6657,7 +6912,7 @@ class _CaptainHomeState extends State<CaptainHome> {
   Widget build(BuildContext context) {
     final active = orders.where(_isActive).toList();
     final history = orders.where((o) => !_isActive(o)).toList();
-    final store = '${stats?['store'] ?? orders.firstOrNull?['store'] ?? 'سلطة بار'}';
+    final store = '${stats?['store'] ?? orders.firstOrNull?['store'] ?? cloud.tenant?['name'] ?? kBrandName}';
     final titles = ['طلباتي الحالية', 'الطلبات المنتهية', 'حسابي'];
     return Scaffold(
       appBar: AppBar(
@@ -6741,7 +6996,7 @@ class _CaptainHomeState extends State<CaptainHome> {
     final lng = o['customerLng'] is num ? (o['customerLng'] as num).toDouble() : null;
     final hasLoc = lat != null && lng != null;
     final date = DateTime.tryParse('${o['date']}');
-    return LuxCard(
+    return Appear(child: LuxCard(
       accent: statusColor(st),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
@@ -6778,9 +7033,9 @@ class _CaptainHomeState extends State<CaptainHome> {
               const SizedBox(height: 2),
               Text(money(due), style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: C.dark)),
               Text('يُورَّد للمحل: ${money(_d(o['goodsDue']))} • أجرتك: ${money(fee)} (تبقى معك)',
-                  textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, color: C.muted)),
+                  textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: C.muted)),
             ] else
-              Text('أجرتك: ${money(fee)} (تُقيَّد لك على المحل)', textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, color: C.muted)),
+              Text('أجرتك: ${money(fee)} (تُقيَّد لك على المحل)', textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: C.muted)),
           ]),
         ),
         if (notes.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: _line(Icons.sticky_note_2_outlined, 'ملاحظات: $notes')),
@@ -6803,7 +7058,7 @@ class _CaptainHomeState extends State<CaptainHome> {
                 }, colors: [C.g, C.g2]),
         ],
       ]),
-    );
+    ));
   }
 
   Widget _stat(String t, String v, Color col) => Container(
@@ -6828,7 +7083,7 @@ class _CaptainHomeState extends State<CaptainHome> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(cloud.name ?? 'كابتن', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
-              const Text('كابتن توصيل', style: TextStyle(color: C.muted, fontSize: 12)),
+              Text('كابتن توصيل', style: TextStyle(color: C.muted, fontSize: 12)),
             ]),
           ),
         ]),
@@ -6850,8 +7105,20 @@ class _CaptainHomeState extends State<CaptainHome> {
             Text(money(net.abs()), style: TextStyle(color: C.goldLight, fontSize: 26, fontWeight: FontWeight.w900)),
           ]),
         ),
-        if (at != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text('آخر تحديث: ${dateText(at)}', textAlign: TextAlign.center, style: const TextStyle(color: C.muted, fontSize: 11))),
+        if (at != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text('آخر تحديث: ${dateText(at)}', textAlign: TextAlign.center, style: TextStyle(color: C.muted, fontSize: 11))),
       ],
+      const PageHead('المظهر والتطبيق'),
+      LuxCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const ThemeModeCard(),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(onPressed: () => checkForUpdate(context), icon: const Icon(Icons.system_update_alt_rounded), label: Text('التحقق من التحديثات • إصدار ${kBuild > 0 ? kBuild : '—'}')),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(onPressed: () => showSheet(context, (_) => const ChangePwSheet()), icon: const Icon(Icons.lock_reset_rounded), label: const Text('تغيير كلمة المرور')),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LegalPage())), icon: const Icon(Icons.policy_rounded), label: const Text('الشروط وسياسة الخصوصية')),
+        ]),
+      ),
       const SizedBox(height: 20),
       OutlinedButton.icon(
         onPressed: () async {

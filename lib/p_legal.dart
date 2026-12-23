@@ -181,7 +181,7 @@ class _LegalCardState extends State<_LegalCard> {
   Widget build(BuildContext context) {
     return LuxCard(
       child: Column(children: [
-        const Text('نص افتراضي جاهز. راجعه مع مختص قانوني وعدّله بما يناسب نشاطك وبلدك. يظهر للعملاء عند التسجيل وفي حسابهم.', style: TextStyle(color: C.muted, fontSize: 12, height: 1.6)),
+        Text('نص افتراضي جاهز. راجعه مع مختص قانوني وعدّله بما يناسب نشاطك وبلدك. يظهر للعملاء عند التسجيل وفي حسابهم.', style: TextStyle(color: C.muted, fontSize: 12, height: 1.6)),
         const SizedBox(height: 8),
         inp('الشروط', terms, lines: 8),
         inp('سياسة الخصوصية', privacy, lines: 8),
