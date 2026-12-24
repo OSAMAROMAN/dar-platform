@@ -142,16 +142,16 @@ class _ReportsPageState extends State<ReportsPage> {
         mainAxisSpacing: 12,
         childAspectRatio: w > 760 ? 2.8 : 1.7,
         children: [
-          StatTile('إجمالي المبيعات', money(sales), Icons.payments_rounded, C.g2),
+          StatTile('إجمالي المبيعات', money(sales), Icons.payments_rounded, C.accent),
           StatTile('عدد الطلبات', '${valid.length}', Icons.shopping_bag_rounded, C.gold),
-          StatTile('قيمة الأصناف', money(goods), Icons.restaurant_rounded, C.blue),
-          StatTile('رسوم التوصيل', money(delivery), Icons.delivery_dining_rounded, C.purple),
-          StatTile('الخصومات', money(discount), Icons.sell_rounded, C.orange),
-          StatTile('مبيعات آجلة', money(credit), Icons.menu_book_rounded, C.red),
-          StatTile('مشتريات خارجية', money(buys), Icons.shopping_cart_checkout_rounded, C.blue),
-          StatTile('طلبات غير مكتملة', '$unfinished', Icons.hourglass_bottom_rounded, C.orange),
-          StatTile('عند الكباتن للمحل', money(cashOnCaptains), Icons.account_balance_wallet_rounded, C.red),
-          StatTile('ديون العملاء', money(debts), Icons.people_alt_rounded, C.red),
+          StatTile('قيمة الأصناف', money(goods), Icons.restaurant_rounded, C.accent),
+          StatTile('رسوم التوصيل', money(delivery), Icons.delivery_dining_rounded, C.gold),
+          StatTile('الخصومات', money(discount), Icons.sell_rounded, C.accent),
+          StatTile('مبيعات آجلة', money(credit), Icons.menu_book_rounded, C.gold),
+          StatTile('مشتريات خارجية', money(buys), Icons.shopping_cart_checkout_rounded, C.accent),
+          StatTile('طلبات غير مكتملة', '$unfinished', Icons.hourglass_bottom_rounded, C.gold),
+          StatTile('عند الكباتن للمحل', money(cashOnCaptains), Icons.account_balance_wallet_rounded, C.accent),
+          StatTile('ديون العملاء', money(debts), Icons.people_alt_rounded, C.gold),
         ],
       ),
       const SizedBox(height: 14),
@@ -205,7 +205,7 @@ class _ReportsPageState extends State<ReportsPage> {
       if (capN.isEmpty) const LuxCard(child: Empty('لا توجد بيانات', icon: Icons.two_wheeler_rounded)),
       for (final id in capN.keys)
         LuxCard(
-          accent: C.purple,
+          accent: C.gold,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(s.captain(id)?.name ?? 'كابتن #$id', style: const TextStyle(fontWeight: FontWeight.w900)),
             const SizedBox(height: 6),
@@ -336,7 +336,7 @@ class _ClosePageState extends State<ClosePage> {
                 const SizedBox(height: 10),
                 Container(
                   padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(color: (diff == 0 ? C.g2 : (diff > 0 ? C.blue : C.red)).withOpacity(.1), borderRadius: BorderRadius.circular(14)),
+                  decoration: BoxDecoration(color: (diff == 0 ? C.g2 : (diff > 0 ? C.accent : C.red)).withOpacity(.1), borderRadius: BorderRadius.circular(14)),
                   child: Text(
                     counted.text.trim().isEmpty ? 'أدخل المبلغ الفعلي لمعرفة الفرق' : (diff == 0 ? 'مطابق ✅' : (diff > 0 ? 'زيادة: ${money(diff)}' : 'عجز: ${money(-diff)}')),
                     style: const TextStyle(fontWeight: FontWeight.w900),
@@ -383,7 +383,7 @@ class _ClosePageState extends State<ClosePage> {
             if (s.closes.isEmpty) const Empty('لا توجد إقفالات', icon: Icons.history_rounded),
             for (final c in (s.closes.toList()..sort((a, b) => b.day.compareTo(a.day))).take(10))
               LuxCard(
-                accent: c.diff == 0 ? C.g2 : (c.diff > 0 ? C.blue : C.red),
+                accent: c.diff == 0 ? C.g2 : (c.diff > 0 ? C.accent : C.red),
                 child: Row(children: [
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -392,7 +392,7 @@ class _ClosePageState extends State<ClosePage> {
                     ]),
                   ),
                   Text(c.diff == 0 ? 'مطابق' : (c.diff > 0 ? '+${money(c.diff)}' : '-${money(-c.diff)}'),
-                      style: TextStyle(fontWeight: FontWeight.w900, color: c.diff == 0 ? C.g2 : (c.diff > 0 ? C.blue : C.red))),
+                      style: TextStyle(fontWeight: FontWeight.w900, color: c.diff == 0 ? C.g2 : (c.diff > 0 ? C.accent : C.red))),
                 ]),
               ),
             const SizedBox(height: 30),

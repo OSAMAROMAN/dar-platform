@@ -1076,13 +1076,37 @@ class _ProfileTabState extends State<_ProfileTab> {
     }
     final shopPhone = '${cloud.tenant?['phone'] ?? shop.menu?['phone'] ?? ''}';
     final nm = '${p['name'] ?? cloud.name ?? ''}'.trim();
+    final photo = '${p['photo'] ?? ''}'.isEmpty ? null : _decodeImg('${p['photo']}');
     return ListView(padding: const EdgeInsets.all(14), children: [
       Appear(
         child: Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(gradient: C.brandGradient, borderRadius: BorderRadius.circular(26), border: Border.all(color: C.gold.withOpacity(.5))),
           child: Row(children: [
-            CircleAvatar(radius: 32, backgroundColor: C.gold, child: Text(nm.isEmpty ? '؟' : nm.characters.first, style: TextStyle(color: C.dark, fontSize: 26, fontWeight: FontWeight.w900))),
+            GestureDetector(
+              onTap: () async {
+                final d = await pickImageAsDataUrl(maxSide: 360);
+                if (d == null || !mounted) return;
+                if (d.length > 150000) return toast(context, 'الصورة كبيرة، اختر صورة أصغر');
+                final ok = await shop.saveProfile({'photo': d});
+                if (mounted) toast(context, ok ? 'تم تحديث صورتك ✓' : 'تعذّر حفظ الصورة');
+              },
+              child: Stack(children: [
+                Container(
+                  width: 68,
+                  height: 68,
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: C.gold, border: Border.all(color: Colors.white, width: 2)),
+                  alignment: Alignment.center,
+                  child: photo != null ? Image.memory(photo, width: 68, height: 68, fit: BoxFit.cover) : Text(nm.isEmpty ? '؟' : nm.characters.first, style: TextStyle(color: C.dark, fontSize: 26, fontWeight: FontWeight.w900)),
+                ),
+                PositionedDirectional(
+                  end: 0,
+                  bottom: 0,
+                  child: Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(color: C.accent, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1.5)), child: const Icon(Icons.camera_alt_rounded, size: 13, color: Colors.white)),
+                ),
+              ]),
+            ),
             const SizedBox(width: 14),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -192,9 +192,9 @@ class _AdminHomeState extends State<AdminHome> {
           mainAxisSpacing: 12,
           childAspectRatio: 1.9,
           children: [
-            StatTile('عملاء نشطون', '$active', Icons.verified_rounded, C.g2),
-            StatTile('ينتهون خلال 7 أيام', '$soon', Icons.hourglass_bottom_rounded, C.orange),
-            StatTile('منتهون/موقوفون', '$dead', Icons.block_rounded, C.red),
+            StatTile('عملاء نشطون', '$active', Icons.verified_rounded, C.accent),
+            StatTile('ينتهون خلال 7 أيام', '$soon', Icons.hourglass_bottom_rounded, C.gold),
+            StatTile('منتهون/موقوفون', '$dead', Icons.block_rounded, C.accent),
             StatTile('إيراد هذا الشهر', qtyText(revenue), Icons.payments_rounded, C.gold),
           ],
         ),

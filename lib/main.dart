@@ -1156,7 +1156,7 @@ ThemeData buildTheme() {
     progressIndicatorTheme: ProgressIndicatorThemeData(color: C.accent),
     pageTransitionsTheme: const PageTransitionsTheme(builders: {
       TargetPlatform.android: FadeUpwardsPageTransitionsBuilder(),
-      TargetPlatform.iOS: ZoomPageTransitionsBuilder(),
+      TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
     }),
     appBarTheme: AppBarTheme(
       backgroundColor: dark ? C.darker : C.g,
@@ -4150,8 +4150,6 @@ class DashboardPage extends StatelessWidget {
         ),
         child: Column(children: [
           Row(children: [
-            Avatar(s.settings.ownerImage, size: 54),
-            const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('أهلاً بك 👋', style: TextStyle(color: C.gold, fontSize: 12, fontWeight: FontWeight.w800)),
@@ -4186,10 +4184,10 @@ class DashboardPage extends StatelessWidget {
         mainAxisSpacing: 12,
         childAspectRatio: w > 760 ? 2.4 : 1.7,
         children: [
-          StatTile('المنتجات', '${s.products.length}', Icons.restaurant_menu_rounded, C.gold),
-          StatTile('إجمالي العملاء', '${s.customers.length}', Icons.people_alt_rounded, C.blue),
-          StatTile('الكباتن المتاحون', '${s.captains.where((c) => c.available).length}', Icons.two_wheeler_rounded, C.purple),
-          StatTile('تنبيهات المخزون', '${low.length}', Icons.warning_amber_rounded, C.orange),
+          StatTile('المنتجات', '${s.products.length}', Icons.restaurant_menu_rounded, C.accent),
+          StatTile('إجمالي العملاء', '${s.customers.length}', Icons.people_alt_rounded, C.gold),
+          StatTile('الكباتن المتاحون', '${s.captains.where((c) => c.available).length}', Icons.two_wheeler_rounded, C.accent),
+          StatTile('تنبيهات المخزون', '${low.length}', Icons.warning_amber_rounded, C.gold),
         ],
       ),
       const SizedBox(height: 18),
@@ -4917,7 +4915,12 @@ class InvoiceCard extends StatelessWidget {
   const InvoiceCard({super.key, required this.store, required this.order});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Theme(
+        data: ThemeData(useMaterial3: true, fontFamily: 'Tajawal', brightness: Brightness.light, colorScheme: ColorScheme.fromSeed(seedColor: C.pG), scaffoldBackgroundColor: Colors.white),
+        child: DefaultTextStyle.merge(style: const TextStyle(color: CL.text), child: Builder(builder: _paper)),
+      );
+
+  Widget _paper(BuildContext context) {
     final o = order;
     final s = store.settings;
     final c = store.customer(o.customerId);
@@ -5715,11 +5718,11 @@ class CaptainsPage extends StatelessWidget {
         ]),
         const SizedBox(height: 8),
         Row(children: [
-          Expanded(child: _box('عليه للمحل', money(b.cashDue), b.cashDue > 0 ? C.red : C.g2)),
+          Expanded(child: _box('عليه للمحل', money(b.cashDue), b.cashDue > 0 ? C.gold : C.accent)),
           const SizedBox(width: 6),
           Expanded(child: _box('له عند المحل', money(b.creditDue), b.creditDue > 0 ? C.purple : C.g2)),
           const SizedBox(width: 6),
-          Expanded(child: _box('الطلبات', '$n', C.blue)),
+          Expanded(child: _box('الطلبات', '$n', C.accent)),
         ]),
         const Divider(height: 18),
         Wrap(children: [
@@ -6512,8 +6515,6 @@ class _HomeShellState extends State<HomeShell> {
         titleSpacing: 0,
         title: Row(children: [
           const SizedBox(width: 6),
-          Avatar(s.settings.logoPath, size: 34, fallback: Icons.eco_rounded),
-          const SizedBox(width: 10),
           Flexible(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Text(s.settings.storeName, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
@@ -6536,6 +6537,9 @@ class _HomeShellState extends State<HomeShell> {
             tooltip: 'خروج',
             icon: const Icon(Icons.logout_rounded),
             onPressed: () async {
+              if (!await confirmDialog(context, 'تسجيل الخروج من هذا الجهاز؟', yes: 'خروج')) return;
+              if (!context.mounted) return;
+              context.read<AppStore>().stopCloud();
               context.read<AppStore>().flush();
               await cloud.logout();
             },
@@ -7092,7 +7096,7 @@ class _CaptainHomeState extends State<CaptainHome> {
       if (stats == null)
         const LuxCard(child: Empty('لم يصل كشف الحساب بعد', icon: Icons.account_balance_wallet_outlined))
       else ...[
-        _stat('عليّ للمحل (توريد)', money(cash), cash > 0 ? C.red : C.g2),
+        _stat('عليّ للمحل (توريد)', money(cash), cash > 0 ? C.gold : C.accent),
         const SizedBox(height: 8),
         _stat('لي عند المحل', money(credit), credit > 0 ? C.purple : C.g2),
         const SizedBox(height: 8),

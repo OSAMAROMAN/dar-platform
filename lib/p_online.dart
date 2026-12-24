@@ -476,16 +476,17 @@ class _AcceptSheetState extends State<_AcceptSheet> {
               setState(() => busy = false);
               if (r.error != null) return toast(context, r.error!);
               final o = r.order!;
-              Navigator.pop(context);
               toast(context, 'تم إنشاء الطلب #${o.id} ✓');
               final cu = s.customer(o.customerId);
-              if (cu != null && context.mounted) {
+              if (cu != null && cu.phone.trim().isNotEmpty) {
+                // نسأل ونفتح واتساب والنافذة ما زالت مفتوحة (بعد إغلاقها يصير السياق غير صالح فلا يحدث شيء)
                 final go = await confirmDialog(context, 'إرسال تأكيد للعميل عبر واتساب؟', yes: 'إرسال');
-                if (go && context.mounted) {
+                if (go && mounted) {
                   await sendWa(context, cu.phone,
                       'مرحباً ${cu.name} 🌿\nتم قبول طلبك من ${s.settings.storeName} ✅\nرقم الفاتورة: #${o.id}\nالإجمالي: ${money(o.total)} (شامل التوصيل ${money(o.delivery)})\nتابع حالة طلبك من داخل التطبيق.\nشكراً لثقتك ❤️');
                 }
               }
+              if (mounted) Navigator.pop(context);
             }),
       const SizedBox(height: 8),
     ]);

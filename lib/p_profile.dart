@@ -152,37 +152,32 @@ class _OwnerProfilePageState extends State<OwnerProfilePage> {
                   delay: 140,
                   child: LuxCard(
                     child: Column(children: [
-                      Row(children: [
-                        Expanded(
-                          child: ImagePickField(
-                            value: st.settings.ownerImage,
-                            label: 'صورتي',
-                            circle: true,
-                            size: 80,
-                            maxSide: 400,
-                            fallback: Icons.person_rounded,
-                            onChanged: (v) {
-                              s.setOwnerImage(v);
-                              if (mounted) toast(context, v == null ? 'تم حذف الصورة' : 'تم تحديث صورتك');
-                            },
-                          ),
-                        ),
-                        Expanded(
-                          child: ImagePickField(
-                            value: st.settings.logoPath,
-                            label: 'شعار المتجر',
-                            circle: true,
-                            size: 80,
-                            maxSide: 400,
-                            png: true,
-                            fallback: Icons.eco_rounded,
-                            onChanged: (v) {
-                              s.setLogo(v);
-                              if (mounted) toast(context, v == null ? 'تم حذف الشعار' : 'تم تحديث الشعار');
-                            },
-                          ),
-                        ),
-                      ]),
+                      ImagePickField(
+                        value: st.settings.ownerImage,
+                        label: 'صورتي',
+                        circle: true,
+                        size: 80,
+                        maxSide: 400,
+                        fallback: Icons.person_rounded,
+                        onChanged: (v) {
+                          s.setOwnerImage(v);
+                          if (mounted) toast(context, v == null ? 'تم حذف الصورة' : 'تم تحديث صورتك');
+                        },
+                      ),
+                      const Divider(height: 22),
+                      ImagePickField(
+                        value: st.settings.logoPath,
+                        label: 'شعار المتجر',
+                        circle: true,
+                        size: 80,
+                        maxSide: 400,
+                        png: true,
+                        fallback: Icons.eco_rounded,
+                        onChanged: (v) {
+                          s.setLogo(v);
+                          if (mounted) toast(context, v == null ? 'تم حذف الشعار' : 'تم تحديث الشعار');
+                        },
+                      ),
                       const SizedBox(height: 10),
                       inp('اسم صاحب المتجر', owner),
                       inp('اسم المتجر', name),
