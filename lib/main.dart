@@ -952,6 +952,13 @@ class CL {
   static const paper = Colors.white;
 }
 
+/// كل القوائم قابلة للسحب للتحديث حتى لو كان محتواها قصيراً
+class AppScrollBehavior extends MaterialScrollBehavior {
+  const AppScrollBehavior();
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) => const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics());
+}
+
 class C {
   // ---- ألوان الهوية: تتغير حسب العميل أثناء التشغيل ----
   static Color g = const Color(0xFF1B4D3E);
@@ -1156,7 +1163,7 @@ ThemeData buildTheme() {
     progressIndicatorTheme: ProgressIndicatorThemeData(color: C.accent),
     pageTransitionsTheme: const PageTransitionsTheme(builders: {
       TargetPlatform.android: FadeUpwardsPageTransitionsBuilder(),
-      TargetPlatform.iOS: ZoomPageTransitionsBuilder(),
+      TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
     }),
     appBarTheme: AppBarTheme(
       backgroundColor: dark ? C.darker : C.g,
@@ -2095,7 +2102,7 @@ class CloudService extends ChangeNotifier {
     _store();
   }
 
-  static const _global = ['users', 'tenants', 'plans', 'platform', 'auditLog', 'tenantAssets', 'tenantUsage', 'tenantsAdmin'];
+  static const _global = ['users', 'tenants', 'plans', 'platform', 'auditLog', 'tenantAssets', 'tenantUsage', 'tenantsAdmin', 'errorLogs'];
 
   /// مسارات بيانات العميل تُحفظ تحت t/{tid}/ لعزل كل مشروع
   String _p(String path) {
@@ -2140,6 +2147,8 @@ class CloudService extends ChangeNotifier {
     await logout();
     return null;
   }
+
+  Future<bool> patchCustProfile(Map<String, dynamic> p) async => _ok(await _db('PATCH', 'custProfiles/$uid', body: {...p, 'at': {'.sv': 'timestamp'}}));
 
   Future<bool> setBlocked(String customerUid, bool blocked) async =>
       _ok(await _db(blocked ? 'PUT' : 'DELETE', 'blocked/$customerUid', body: blocked ? true : null));
@@ -2433,6 +2442,7 @@ class CloudService extends ChangeNotifier {
     tenant = null;
     tenantAt = null;
     await _store();
+    await _db('PUT', 'custProfiles/$uid', body: {'name': nm.trim(), 'phone': ph, 'at': {'.sv': 'timestamp'}});
     notifyListeners();
     return null;
   }
@@ -3304,6 +3314,7 @@ class AppStore extends ChangeNotifier {
     _usageTimer?.cancel();
     _usageTimer = Timer.periodic(const Duration(hours: 6), (_) => pushUsage());
     Future.delayed(const Duration(seconds: 50), pushUsage);
+    Future.delayed(const Duration(seconds: 5), syncRegistered);
     fullSync();
   }
 
@@ -3315,8 +3326,11 @@ class AppStore extends ChangeNotifier {
     _usageTimer?.cancel();
   }
 
+  int _regTick = 0;
+
   Future<void> pollCloud() async {
     if (_polling || !cloud.isOwner) return;
+    if (_regTick++ % 6 == 0) syncRegistered();
     _polling = true;
     try {
       for (final id in _dirty.toList()) {
@@ -3409,6 +3423,7 @@ class AppStore extends ChangeNotifier {
         'tagline': settings.storeAddress,
         'phone': settings.storePhone,
         'logo': (settings.logoPath ?? '').isNotEmpty,
+        'logoV': _imgVersion(settings.logoPath),
         'note': settings.onlineNote,
         'minOrder': settings.minOrder,
         'deliveryFee': settings.onlineFee,
@@ -3418,9 +3433,21 @@ class AppStore extends ChangeNotifier {
         ],
         'items': [
           for (final p in products.where((p) => p.active))
-            {'id': p.id, 'name': p.name, 'price': p.price, 'unit': p.unit, 'av': !p.track || p.stock > 0, 'img': (p.imagePath ?? '').isNotEmpty}
+            {'id': p.id, 'name': p.name, 'price': p.price, 'unit': p.unit, 'av': !p.track || p.stock > 0, 'img': (p.imagePath ?? '').isNotEmpty, 'iv': _imgVersion(p.imagePath)}
         ],
       };
+
+  /// بصمة صغيرة للصورة: تتغير عند تغيّر الصورة فقط، ليخزّنها العميل ولا يعيد تنزيلها
+  String _imgVersion(String? path) {
+    if (path == null || path.isEmpty) return '';
+    try {
+      if (path.startsWith('data:') || path.startsWith('http')) return md5.convert(utf8.encode(path)).toString().substring(0, 10);
+      final st = File(path).statSync();
+      return '${st.size}${st.modified.millisecondsSinceEpoch ~/ 1000}';
+    } catch (_) {
+      return '';
+    }
+  }
 
   void _scheduleMenu() {
     if (!cloud.isOwner || !settings.onlineEnabled) return;
@@ -3476,6 +3503,67 @@ class AppStore extends ChangeNotifier {
       notifyListeners();
     }
     return ok;
+  }
+
+  /// تحديث كل بيانات المالك من السحابة (للسحب والزر)
+  Future<void> refreshAll() async {
+    if (!cloud.isOwner) return;
+    await cloud.loadTenant();
+    await pollCloud();
+    await syncRegistered();
+    if (settings.onlineEnabled) await publishMenuNow();
+    await pushUsage();
+  }
+
+  String _tail(String p) {
+    final d = p.replaceAll(RegExp(r'[^0-9]'), '');
+    return d.length > 9 ? d.substring(d.length - 9) : d;
+  }
+
+  /// يضيف العملاء المسجّلين من التطبيق إلى ملف عملاء المالك تلقائياً
+  Future<void> syncRegistered() async {
+    if (!cloud.isOwner) return;
+    final map = await cloud.adminGet('custProfiles');
+    if (map == null || map.isEmpty) return;
+    var added = 0, changed = false;
+    for (final e in map.entries) {
+      if (e.value is! Map) continue;
+      final p = Map<String, dynamic>.from(e.value as Map);
+      final uid = e.key;
+      final ph = '${p['phone'] ?? ''}'.trim();
+      if (_tail(ph).length < 7) continue;
+      Customer? c = customers.where((x) => x.uid == uid).firstOrNull;
+      c ??= customers.where((x) => _tail(x.phone) == _tail(ph)).firstOrNull;
+      final addr = '${p['address'] ?? ''}'.trim();
+      final lat = p['lat'] is num ? (p['lat'] as num).toDouble() : null;
+      final lng = p['lng'] is num ? (p['lng'] as num).toDouble() : null;
+      if (c == null) {
+        saveCustomer(Customer(id: 0, name: '${p['name'] ?? ph}'.trim().isEmpty ? ph : '${p['name']}'.trim(), phone: ph, address: addr, lat: lat, lng: lng, uid: uid));
+        added++;
+        changed = true;
+      } else {
+        var ch = false;
+        if (c.uid != uid) {
+          c.uid = uid;
+          ch = true;
+        }
+        if (c.address.trim().isEmpty && addr.isNotEmpty) {
+          c.address = addr;
+          ch = true;
+        }
+        if (c.lat == null && lat != null && lng != null) {
+          c.lat = lat;
+          c.lng = lng;
+          ch = true;
+        }
+        if (ch) {
+          saveCustomer(c);
+          changed = true;
+        }
+      }
+    }
+    if (changed) notifyListeners();
+    if (added > 0) toastGlobal('👤 انضم $added عميل جديد من التطبيق وأُضيف لملف العملاء');
   }
 
   int lastBackupBytes = 0;
@@ -3684,11 +3772,14 @@ class AppStore extends ChangeNotifier {
   }
 
   void _pushWebStatus(Order o) {
-    final k = o.webKey;
-    if (k == null || !cloud.isOwner) return;
+    if (!cloud.isOwner) return;
+    final cust = customer(o.customerId);
+    final cu = (o.webUid != null && o.webUid!.isNotEmpty) ? o.webUid : cust?.uid;
+    final k = o.webKey ?? ((cu != null && cu.isNotEmpty) ? 'm${o.id}' : null);
+    if (k == null) return;
     final cap = captain(o.captainId);
     final st = switch (o.status) { 'new' => 'accepted', 'prep' => 'preparing', 'delivery' => 'delivering', 'done' => 'done', _ => 'cancelled' };
-    cloud.setPublic(k, {'status': st});
+    if (o.webKey != null) cloud.setPublic(k, {'status': st});
     cloud.putTrack(k, {
       'status': st,
       'orderNo': o.id,
@@ -3698,7 +3789,6 @@ class AppStore extends ChangeNotifier {
       'captainPhone': st == 'delivering' ? (cap?.phone ?? '') : '',
       'at': DateTime.now().toIso8601String(),
     });
-    final cu = o.webUid;
     if (cu != null && cu.isNotEmpty) {
       cloud.putCustomerOrder(cu, k, {
         'status': st,
@@ -4259,7 +4349,16 @@ class _OrdersPageState extends State<OrdersPage> {
     }).toList()
       ..sort((a, b) => b.date.compareTo(a.date));
 
-    return ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 100), children: [
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: C.gold,
+        foregroundColor: C.dark,
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('طلب جديد', style: TextStyle(fontWeight: FontWeight.w900)),
+        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OrderFormPage())),
+      ),
+      body: ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 100), children: [
       TextField(
         onChanged: (v) => setState(() => q = v),
         decoration: const InputDecoration(hintText: 'بحث برقم الطلب أو العميل أو الهاتف...', prefixIcon: Icon(Icons.search)),
@@ -4285,7 +4384,8 @@ class _OrdersPageState extends State<OrdersPage> {
       const SizedBox(height: 12),
       if (list.isEmpty) const Empty('لا توجد نتائج', icon: Icons.receipt_long_outlined),
       for (final o in list) _card(context, s, o),
-    ]);
+    ]),
+    );
   }
 
   Widget _card(BuildContext context, AppStore s, Order o) {
@@ -6529,6 +6629,14 @@ class _HomeShellState extends State<HomeShell> {
               icon: Badge(label: Text('${s.webOrders.length}'), isLabelVisible: s.webOrders.isNotEmpty, child: const Icon(Icons.shopping_basket_rounded)),
               onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WebOrdersPage())),
             ),
+          IconButton(
+            tooltip: 'تحديث البيانات',
+            icon: const Icon(Icons.refresh_rounded),
+            onPressed: () async {
+              await s.refreshAll();
+              if (context.mounted) toast(context, 'تم تحديث البيانات ✓');
+            },
+          ),
           GestureDetector(
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OwnerProfilePage())),
             child: Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Avatar(s.settings.ownerImage, size: 30)),
@@ -6606,17 +6714,10 @@ class _HomeShellState extends State<HomeShell> {
           ),
         Expanded(
           child: Center(
-            child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1250), child: pages[index]),
+            child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1250), child: RefreshIndicator(onRefresh: s.refreshAll, child: pages[index])),
           ),
         ),
       ]),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: C.gold,
-        foregroundColor: C.dark,
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('طلب جديد', style: TextStyle(fontWeight: FontWeight.w900)),
-        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OrderFormPage())),
-      ),
       bottomNavigationBar: wide
           ? null
           : NavigationBar(
@@ -6645,15 +6746,18 @@ class _HomeShellState extends State<HomeShell> {
 // ====================================================================
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  final raw = await loadPersisted();
-  await cloud.load();
-  cloud._applyBrand();
-  await UiPrefs.load();
-  final store = AppStore()..init(raw);
-  await store.migrateImages();
-  WidgetsBinding.instance.addObserver(_LifeObserver(store));
-  runApp(StoreScope(notifier: store, child: const SaladBarApp()));
+  runZonedGuarded(() async {
+    WidgetsFlutterBinding.ensureInitialized();
+    await ErrorReporter.init();
+    final raw = await loadPersisted();
+    await cloud.load();
+    cloud._applyBrand();
+    await UiPrefs.load();
+    final store = AppStore()..init(raw);
+    await store.migrateImages();
+    WidgetsBinding.instance.addObserver(_LifeObserver(store));
+    runApp(StoreScope(notifier: store, child: const SaladBarApp()));
+  }, (e, st) => ErrorReporter.report(e, st, where: 'zone'));
 }
 
 Uint8List _makeThumb(Uint8List b) {
@@ -6795,6 +6899,7 @@ class SaladBarApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       title: kBrandName,
       theme: buildTheme(),
+      scrollBehavior: const AppScrollBehavior(),
       scaffoldMessengerKey: messengerKey,
       builder: (context, child) => Directionality(textDirection: TextDirection.rtl, child: child!),
       home: _SplashGate(
@@ -6940,11 +7045,11 @@ class _CaptainHomeState extends State<CaptainHome> {
           ),
         Expanded(
           child: loading
-              ? const Center(child: CircularProgressIndicator())
+              ? const SkeletonList(count: 4)
               : switch (tab) {
                   0 => _list(active, 'لا توجد طلبات حالياً', Icons.two_wheeler_rounded),
                   1 => _list(history, 'لا توجد طلبات منتهية', Icons.history_rounded),
-                  _ => _account(),
+                  _ => RefreshIndicator(onRefresh: _load, child: _account()),
                 },
         ),
       ]),

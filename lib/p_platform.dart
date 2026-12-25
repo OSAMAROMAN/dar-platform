@@ -236,7 +236,10 @@ class _TenantGateState extends State<TenantGate> {
     super.initState();
     _check();
     timer = Timer.periodic(const Duration(minutes: 20), (_) => _check());
-    clockTimer = Timer.periodic(const Duration(minutes: 1), (_) => cloud.tickClock());
+    clockTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      cloud.tickClock();
+      ErrorReporter.flush();
+    });
   }
 
   @override
@@ -510,5 +513,84 @@ class _ChangePwSheetState extends State<ChangePwSheet> {
             }),
       const SizedBox(height: 8),
     ]);
+  }
+}
+
+
+// ====================================================================
+//  تتبّع الأخطاء: يلتقط أي خطأ ويرسله لمدير المنصة
+// ====================================================================
+
+class ErrorReporter {
+  static final List<Map<String, dynamic>> _queue = [];
+  static String _last = '';
+  static DateTime _lastAt = DateTime(2000);
+  static bool _sending = false;
+
+  static Future<File> _f() async => File('${(await getApplicationDocumentsDirectory()).path}/error_queue.json');
+
+  static Future<void> init() async {
+    try {
+      final f = await _f();
+      if (await f.exists()) {
+        final j = jsonDecode(await f.readAsString());
+        if (j is List) _queue.addAll([for (final e in j) if (e is Map) Map<String, dynamic>.from(e)]);
+      }
+    } catch (_) {}
+    final prev = FlutterError.onError;
+    FlutterError.onError = (d) {
+      prev?.call(d);
+      report(d.exception, d.stack, where: 'flutter');
+    };
+    WidgetsBinding.instance.platformDispatcher.onError = (e, st) {
+      report(e, st, where: 'platform');
+      return true;
+    };
+  }
+
+  static Future<void> _persist() async {
+    try {
+      await (await _f()).writeAsString(jsonEncode(_queue));
+    } catch (_) {}
+  }
+
+  static void report(Object e, StackTrace? st, {String where = ''}) {
+    try {
+      final msg = '$e';
+      if (msg == _last && DateTime.now().difference(_lastAt).inSeconds < 30) return;
+      _last = msg;
+      _lastAt = DateTime.now();
+      final stack = '${st ?? ''}';
+      _queue.add({
+        'msg': msg.length > 500 ? msg.substring(0, 500) : msg,
+        'stack': stack.length > 2000 ? stack.substring(0, 2000) : stack,
+        'where': where,
+        'build': kBuild,
+        'role': cloud.role ?? '',
+        'ts': DateTime.now().toIso8601String(),
+      });
+      if (_queue.length > 30) _queue.removeAt(0);
+      _persist();
+      flush();
+    } catch (_) {}
+  }
+
+  /// يرسل الأخطاء المحفوظة عند توفر الدخول والاتصال
+  static Future<void> flush() async {
+    if (_sending || _queue.isEmpty || !cloud.signedIn) return;
+    final target = cloud.isSuper ? '_platform' : (cloud.tid ?? '');
+    if (target.isEmpty) return;
+    _sending = true;
+    try {
+      for (final it in List<Map<String, dynamic>>.from(_queue)) {
+        final ok = await cloud.adminPost('errorLogs/$target', {...it, 'at': {'.sv': 'timestamp'}});
+        if (!ok) break;
+        _queue.remove(it);
+      }
+      await _persist();
+    } catch (_) {
+    } finally {
+      _sending = false;
+    }
   }
 }

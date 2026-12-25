@@ -74,6 +74,7 @@ class _AdminHomeState extends State<AdminHome> {
   void initState() {
     super.initState();
     AdminCfg.load();
+    ErrorReporter.flush();
     _load();
   }
 
@@ -104,7 +105,7 @@ class _AdminHomeState extends State<AdminHome> {
 
   @override
   Widget build(BuildContext context) {
-    final titles = ['العملاء', 'الباقات', 'السجل', 'المنصة'];
+    final titles = ['العملاء', 'الباقات', 'السجل', 'الأخطاء', 'المنصة'];
     return Scaffold(
       appBar: AppBar(
         flexibleSpace: Container(decoration: BoxDecoration(gradient: C.brandGradient)),
@@ -121,7 +122,7 @@ class _AdminHomeState extends State<AdminHome> {
                   const Empty('تعذّر تحميل البيانات. تحقق من الاتصال وقواعد قاعدة البيانات.', icon: Icons.cloud_off_rounded),
                   FilledButton(onPressed: _load, child: const Text('إعادة المحاولة')),
                 ]))
-              : switch (tab) { 0 => _tenantsTab(), 1 => _plansTab(), 2 => const AuditTab(), _ => _platformTab() },
+              : switch (tab) { 0 => _tenantsTab(), 1 => _plansTab(), 2 => const AuditTab(), 3 => ErrorsTab(tenants: tenants), _ => _platformTab() },
       floatingActionButton: tab == 0
           ? FloatingActionButton.extended(
               backgroundColor: C.gold,
@@ -141,6 +142,7 @@ class _AdminHomeState extends State<AdminHome> {
           NavigationDestination(icon: Icon(Icons.storefront_outlined), selectedIcon: Icon(Icons.storefront_rounded), label: 'العملاء'),
           NavigationDestination(icon: Icon(Icons.workspace_premium_outlined), selectedIcon: Icon(Icons.workspace_premium_rounded), label: 'الباقات'),
           NavigationDestination(icon: Icon(Icons.history_outlined), selectedIcon: Icon(Icons.history_rounded), label: 'السجل'),
+          NavigationDestination(icon: Icon(Icons.bug_report_outlined), selectedIcon: Icon(Icons.bug_report_rounded), label: 'الأخطاء'),
           NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings_rounded), label: 'المنصة'),
         ],
       ),
@@ -298,7 +300,7 @@ class _AdminHomeState extends State<AdminHome> {
 
   Widget _plansTab() {
     final l = [for (final e in plans.entries) if (e.value is Map) MapEntry(e.key, Map<String, dynamic>.from(e.value as Map))];
-    return ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 100), children: [
+    return RefreshIndicator(onRefresh: _load, child: ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 100), children: [
       PageHead('الباقات', trailing: FilledButton.icon(onPressed: () => _editPlan(null, null), icon: const Icon(Icons.add), label: const Text('باقة'))),
       if (l.isEmpty) ...[
         const Empty('لا توجد باقات بعد', icon: Icons.workspace_premium_outlined),
@@ -333,7 +335,7 @@ class _AdminHomeState extends State<AdminHome> {
         ),
       const SizedBox(height: 6),
       Text('تعديل باقة لا يغيّر العملاء الحاليين؛ لتطبيقها على عميل غيّر باقته من صفحته.', style: TextStyle(color: C.muted, fontSize: 11.5)),
-    ]);
+    ]));
   }
 
   void _editPlan(String? id, Map<String, dynamic>? p) async {
@@ -342,7 +344,7 @@ class _AdminHomeState extends State<AdminHome> {
   }
 
   Widget _platformTab() {
-    return ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 100), children: [
+    return RefreshIndicator(onRefresh: _load, child: ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 100), children: [
       const PageHead('المظهر'),
       const LuxCard(child: ThemeModeCard()),
       const PageHead('بيانات الدعم'),
@@ -370,7 +372,7 @@ class _AdminHomeState extends State<AdminHome> {
           ),
         ]),
       ),
-    ]);
+    ]));
   }
 }
 
@@ -1019,7 +1021,7 @@ class _TenantPageState extends State<TenantPage> {
             : Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 700),
-                  child: ListView(padding: const EdgeInsets.all(14), children: [
+                  child: RefreshIndicator(onRefresh: _load, child: ListView(padding: const EdgeInsets.all(14), children: [
                     _head(tt),
                     const SizedBox(height: 8),
                     UsageCard(usage: u),
@@ -1051,7 +1053,7 @@ class _TenantPageState extends State<TenantPage> {
                       label: const Text('حذف العميل نهائياً', style: TextStyle(color: C.red)),
                     ),
                     const SizedBox(height: 30),
-                  ]),
+                  ])),
                 ),
               ),
       ),
@@ -1635,5 +1637,106 @@ class _RolloutSheetState extends State<_RolloutSheet> {
       ]),
       const SizedBox(height: 8),
     ]);
+  }
+}
+
+
+// ---------------- أخطاء التطبيقات ----------------
+
+class ErrorsTab extends StatefulWidget {
+  final Map<String, dynamic> tenants;
+  const ErrorsTab({super.key, required this.tenants});
+  @override
+  State<ErrorsTab> createState() => _ErrorsTabState();
+}
+
+class _ErrorsTabState extends State<ErrorsTab> {
+  List<Map<String, dynamic>>? list;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  String _name(String t) => t == '_platform' ? 'تطبيق الإدارة' : '${(widget.tenants[t] as Map?)?['name'] ?? t}';
+
+  Future<void> _load() async {
+    final keys = await cloud.adminGet('errorLogs', q: {'shallow': 'true'});
+    final out = <Map<String, dynamic>>[];
+    if (keys != null) {
+      for (final k in keys.keys.take(40)) {
+        final m = await cloud.adminGet('errorLogs/$k', q: {'orderBy': '"\$key"', 'limitToLast': '15'});
+        if (m == null) continue;
+        for (final e in m.entries) {
+          if (e.value is Map) out.add({...Map<String, dynamic>.from(e.value as Map), '_t': k, '_id': e.key});
+        }
+      }
+    }
+    out.sort((x, y) => ((y['at'] as num?) ?? 0).compareTo((x['at'] as num?) ?? 0));
+    if (mounted) setState(() => list = out.take(100).toList());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = list;
+    if (l == null) return const SkeletonList(count: 4);
+    final counts = <String, int>{};
+    for (final e in l) {
+      counts['${e['_t']}'] = (counts['${e['_t']}'] ?? 0) + 1;
+    }
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 30), children: [
+        Row(children: [
+          Expanded(child: PageHead('أخطاء التطبيقات (${l.length})')),
+          if (l.isNotEmpty)
+            TextButton.icon(
+              onPressed: () async {
+                if (!await confirmDialog(context, 'مسح كل سجل الأخطاء؟', yes: 'مسح')) return;
+                await cloud.adminDelete('errorLogs');
+                _load();
+              },
+              icon: const Icon(Icons.delete_sweep_rounded, color: C.red),
+              label: const Text('مسح الكل', style: TextStyle(color: C.red)),
+            ),
+        ]),
+        if (l.isEmpty) const Empty('لا توجد أخطاء مسجّلة 🎉', icon: Icons.verified_rounded),
+        if (counts.isNotEmpty)
+          Wrap(spacing: 8, runSpacing: 8, children: [for (final e in counts.entries) Badge2('${_name(e.key)} (${e.value})', C.orange)]),
+        const SizedBox(height: 10),
+        for (final e in l)
+          LuxCard(
+            accent: C.red,
+            onTap: () => showDialog(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                title: Text(_name('${e['_t']}'), style: const TextStyle(fontSize: 16)),
+                content: SingleChildScrollView(
+                  child: SelectableText('${e['msg']}\n\n${e['stack'] ?? ''}\n\nالمصدر: ${e['where']} • إصدار ${e['build']} • ${e['role']}', style: const TextStyle(fontSize: 11.5, height: 1.5)),
+                ),
+                actions: [
+                  TextButton(onPressed: () => copyText(ctx, '${e['msg']}\n${e['stack'] ?? ''}', 'تم النسخ'), child: const Text('نسخ')),
+                  TextButton(
+                    onPressed: () async {
+                      await cloud.adminDelete('errorLogs/${e['_t']}/${e['_id']}');
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      _load();
+                    },
+                    child: const Text('حذف', style: TextStyle(color: C.red)),
+                  ),
+                  FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق')),
+                ],
+              ),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${_name('${e['_t']}')} • إصدار ${e['build']}', style: TextStyle(color: C.accent, fontWeight: FontWeight.w900, fontSize: 12)),
+              const SizedBox(height: 3),
+              Text('${e['msg']}', maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, height: 1.5)),
+              Text('${e['at'] is num ? dateText(DateTime.fromMillisecondsSinceEpoch((e['at'] as num).toInt())) : ''} • ${e['where'] ?? ''}', style: TextStyle(color: C.muted, fontSize: 10.5)),
+            ]),
+          ),
+      ]),
+    );
   }
 }

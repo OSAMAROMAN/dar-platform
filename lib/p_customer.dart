@@ -133,37 +133,93 @@ class ShopStore extends ChangeNotifier {
     } catch (_) {}
   }
 
+  Future<Directory> _cacheDir() async {
+    final d = Directory('${(await getApplicationDocumentsDirectory()).path}/imgcache');
+    if (!await d.exists()) await d.create(recursive: true);
+    return d;
+  }
+
+  /// يعرض آخر قائمة محفوظة فوراً (حتى بلا إنترنت) ثم يحدّثها
   Future<void> loadMenu() async {
-    loading = true;
+    if (menu == null) {
+      try {
+        final f = File('${(await getApplicationDocumentsDirectory()).path}/menu_cache_$kTenantId.json');
+        if (await f.exists()) {
+          final j = jsonDecode(await f.readAsString());
+          if (j is Map && j['enabled'] != false) {
+            menu = Map<String, dynamic>.from(j);
+            notifyListeners();
+          }
+        }
+      } catch (_) {}
+    }
+    loading = menu == null;
     error = null;
     notifyListeners();
     final m = await cloud.getMenu();
     loading = false;
     if (m == null) {
-      error = 'تعذّر تحميل القائمة. تحقق من الاتصال.';
+      if (menu == null) error = 'تعذّر تحميل القائمة. تحقق من الاتصال.';
     } else if (m.isEmpty || m['enabled'] == false) {
       menu = null;
       error = 'القائمة غير متاحة حالياً.';
     } else {
       menu = m;
+      try {
+        await File('${(await getApplicationDocumentsDirectory()).path}/menu_cache_$kTenantId.json').writeAsString(jsonEncode(m));
+      } catch (_) {}
     }
     notifyListeners();
   }
 
-  Future<void> ensureImg(String id) async {
+  /// تحميل صورة صنف: من الذاكرة، ثم من التخزين المحلي، وإلا من السحابة مرة واحدة فقط لكل إصدار
+  Future<void> ensureImg(String id, {String ver = ''}) async {
     if (imgs.containsKey(id) || _imgBusy.contains(id)) return;
     _imgBusy.add(id);
-    final d = await cloud.getMenuImg(id);
-    imgs[id] = d == null ? null : _decodeImg(d);
+    try {
+      final safe = ver.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
+      final dir = await _cacheDir();
+      final f = File('${dir.path}/${kTenantId}_${id}_$safe.img');
+      if (safe.isNotEmpty && await f.exists()) {
+        imgs[id] = await f.readAsBytes();
+      } else {
+        final d = await cloud.getMenuImg(id);
+        final b = d == null ? null : _decodeImg(d);
+        imgs[id] = b;
+        if (b != null && safe.isNotEmpty) {
+          for (final e in dir.listSync()) {
+            final nm = e.path.split('/').last;
+            if (e is File && nm.startsWith('${kTenantId}_${id}_') && e.path != f.path) {
+              try {
+                e.deleteSync();
+              } catch (_) {}
+            }
+          }
+          await f.writeAsBytes(b);
+        }
+      }
+    } catch (_) {}
     _imgBusy.remove(id);
     notifyListeners();
   }
+
+  bool _cpSynced = false;
 
   Future<void> loadProfile() async {
     final p = await cloud.getProfile();
     if (p != null) {
       profile = p;
       notifyListeners();
+      // يضمن ظهور العميل في ملف عملاء المالك حتى لو سجّل قبل هذه الميزة
+      if (!_cpSynced && '${p['phone'] ?? ''}'.isNotEmpty) {
+        _cpSynced = true;
+        cloud.patchCustProfile({
+          'name': '${p['name'] ?? ''}'.isEmpty ? '${p['phone']}' : '${p['name']}',
+          'phone': '${p['phone']}',
+          if ('${p['address'] ?? ''}'.isNotEmpty) 'address': p['address'],
+          if (p['lat'] is num && p['lng'] is num) ...{'lat': p['lat'], 'lng': p['lng']},
+        });
+      }
     }
   }
 
@@ -172,6 +228,14 @@ class ShopStore extends ChangeNotifier {
     if (ok) {
       profile = {...profile, ...p};
       notifyListeners();
+      // يصل المالك عنوانك وموقعك المحدّثان في ملف عملائه
+      final cp = <String, dynamic>{
+        'name': '${profile['name'] ?? ''}',
+        'phone': '${profile['phone'] ?? ''}',
+        if ('${profile['address'] ?? ''}'.isNotEmpty) 'address': profile['address'],
+        if (profile['lat'] is num && profile['lng'] is num) ...{'lat': profile['lat'], 'lng': profile['lng']},
+      };
+      if ('${cp['phone']}'.isNotEmpty) cloud.patchCustProfile(cp);
     }
     return ok;
   }
@@ -457,7 +521,7 @@ class _MenuTabState extends State<_MenuTab> {
         ]),
       );
     }
-    if (m['logo'] == true) shop.ensureImg('logo');
+    if (m['logo'] == true) shop.ensureImg('logo', ver: '${m['logoV'] ?? ''}');
     final groups = <String, List<(Map<String, dynamic>, String)>>{};
     for (final it in shop.items.where((i) => q.trim().isEmpty || '${i['name']}'.toLowerCase().contains(q.trim().toLowerCase()))) {
       final s = _split('${it['name']}');
@@ -593,7 +657,7 @@ class _ProductCardState extends State<_ProductCard> {
   @override
   void initState() {
     super.initState();
-    if (widget.item['img'] == true) shop.ensureImg('p${_d(widget.item['id']).toInt()}');
+    if (widget.item['img'] == true) shop.ensureImg('p${_d(widget.item['id']).toInt()}', ver: '${widget.item['iv'] ?? ''}');
   }
 
   @override
@@ -1077,7 +1141,12 @@ class _ProfileTabState extends State<_ProfileTab> {
     final shopPhone = '${cloud.tenant?['phone'] ?? shop.menu?['phone'] ?? ''}';
     final nm = '${p['name'] ?? cloud.name ?? ''}'.trim();
     final photo = '${p['photo'] ?? ''}'.isEmpty ? null : _decodeImg('${p['photo']}');
-    return ListView(padding: const EdgeInsets.all(14), children: [
+    return RefreshIndicator(
+      onRefresh: () async {
+        await shop.loadProfile();
+        await shop.loadMenu();
+      },
+      child: ListView(padding: const EdgeInsets.all(14), children: [
       Appear(
         child: Container(
           padding: const EdgeInsets.all(18),
@@ -1189,7 +1258,8 @@ class _ProfileTabState extends State<_ProfileTab> {
         icon: const Icon(Icons.logout_rounded, color: C.red),
         label: const Text('تسجيل الخروج', style: TextStyle(color: C.red)),
       ),
-    ]);
+    ]),
+    );
   }
 }
 

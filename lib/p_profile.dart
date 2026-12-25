@@ -92,7 +92,12 @@ class _OwnerProfilePageState extends State<OwnerProfilePage> {
               final sup = cloud.support;
               final supPhone = '${sup['phone'] ?? ''}';
               final subCol = (left ?? 99) <= 3 ? C.red : ((left ?? 99) <= 7 ? C.orange : C.g2);
-              return ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 40), children: [
+              return RefreshIndicator(
+                onRefresh: () async {
+                  await cloud.loadTenant();
+                  await s.refreshAll();
+                },
+                child: ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 40), children: [
                 Appear(
                   child: Container(
                     padding: const EdgeInsets.all(20),
@@ -236,7 +241,8 @@ class _OwnerProfilePageState extends State<OwnerProfilePage> {
                 ),
                 const SizedBox(height: 14),
                 Center(child: Text('$kBrandName ${kBuild > 0 ? '• إصدار $kBuild' : ''}', style: TextStyle(color: C.muted, fontSize: 11.5, fontWeight: FontWeight.w700))),
-              ]);
+              ]),
+              );
             },
           ),
         ),
