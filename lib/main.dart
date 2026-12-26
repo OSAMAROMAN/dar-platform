@@ -1163,7 +1163,7 @@ ThemeData buildTheme() {
     progressIndicatorTheme: ProgressIndicatorThemeData(color: C.accent),
     pageTransitionsTheme: const PageTransitionsTheme(builders: {
       TargetPlatform.android: FadeUpwardsPageTransitionsBuilder(),
-      TargetPlatform.iOS: ZoomPageTransitionsBuilder(),
+      TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
     }),
     appBarTheme: AppBarTheme(
       backgroundColor: dark ? C.darker : C.g,
@@ -2690,7 +2690,9 @@ class CloudService extends ChangeNotifier {
     return _asMap(jsonDecode(r!.body));
   }
 
-  Future<bool> captainSetStatus(int oid, String status, {String? proof, double? lat, double? lng}) async {
+  Future<bool> putTrackIndex(String tk, String cid, String uid) async => _ok(await _db('PUT', 'trackIndex/$tk', body: {'cid': cid, 'uid': uid}));
+
+  Future<bool> captainSetStatus(int oid, String status, {String? proof, double? lat, double? lng, String? tk, String? cu, String? cp}) async {
     if (captainKey == null) return false;
     final inbox = await _db('PUT', 'inbox/$captainKey/${oKey(oid)}', body: {
       'status': status,
@@ -2702,6 +2704,18 @@ class CloudService extends ChangeNotifier {
     if (!_ok(inbox)) return false;
     await _db('PUT', 'captainOrders/$captainKey/${oKey(oid)}/status', body: status);
     _ordersEtag = null;
+    // يصل العميل التحديث مباشرة دون انتظار تطبيق المالك
+    final cs = switch (status) { 'delivery' => 'delivering', 'done' => 'done', _ => '' };
+    if (cs.isNotEmpty && tk != null && tk.isNotEmpty) {
+      await _db('PUT', 'orderTrack/$tk/status', body: cs);
+      await _db('PUT', 'orderTrack/$tk/at', body: DateTime.now().toIso8601String());
+      final ph = (cs == 'delivering' && cp != null && cp.isNotEmpty);
+      if (ph) await _db('PUT', 'orderTrack/$tk/captainPhone', body: cp);
+      if (cu != null && cu.isNotEmpty) {
+        await _db('PUT', 'customerOrders/$cu/$tk/status', body: cs);
+        if (ph) await _db('PUT', 'customerOrders/$cu/$tk/captainPhone', body: cp);
+      }
+    }
     return true;
   }
 
@@ -3218,8 +3232,18 @@ class AppStore extends ChangeNotifier {
       'goodsDue': o.goodsDue,
       'notes': o.notes,
       'store': settings.storeName,
+      if (_trackKeyOf(o) != null) 'tk': _trackKeyOf(o),
+      if (_custUidOf(o) != null) 'cu': _custUidOf(o),
+      'cp': captain(o.captainId)?.phone ?? '',
     };
   }
+
+  String? _custUidOf(Order o) {
+    final u = (o.webUid != null && o.webUid!.isNotEmpty) ? o.webUid : customer(o.customerId)?.uid;
+    return (u == null || u.isEmpty) ? null : u;
+  }
+
+  String? _trackKeyOf(Order o) => o.webKey ?? (_custUidOf(o) != null ? 'm${o.id}' : null);
 
   bool _recent(Order o) =>
       o.status == 'new' || o.status == 'prep' || o.status == 'delivery' || DateTime.now().difference(o.date).inDays < 2;
@@ -3228,6 +3252,8 @@ class AppStore extends ChangeNotifier {
 
   Future<bool> _pushOrder(Order o) async {
     final ok = await cloud.putOrder(o.captainId, o.id, orderSnapshot(o));
+    final tk = _trackKeyOf(o);
+    if (ok && tk != null) cloud.putTrackIndex(tk, cKey(o.captainId), _custUidOf(o) ?? '');
     if (ok) {
       _dirty.remove(o.id);
     } else {
@@ -3633,6 +3659,8 @@ class AppStore extends ChangeNotifier {
     final changed = fresh.isNotEmpty || pending.length != webOrders.length;
     webOrders = pending;
     if (fresh.isNotEmpty) {
+      SystemSound.play(SystemSoundType.alert);
+      HapticFeedback.heavyImpact();
       toastGlobal(_webInit ? '🛒 طلب جديد من القائمة الإلكترونية (${pending.length} بانتظار القبول)' : '🛒 لديك ${pending.length} طلب وارد من القائمة الإلكترونية');
     }
     _webInit = true;
@@ -7008,7 +7036,7 @@ class _CaptainHomeState extends State<CaptainHome> {
   Future<void> _set(Map<String, dynamic> o, String st) async {
     if (busy) return;
     setState(() => busy = true);
-    final ok = await cloud.captainSetStatus(_d(o['id']).toInt(), st);
+    final ok = await cloud.captainSetStatus(_d(o['id']).toInt(), st, tk: '${o['tk'] ?? ''}', cu: '${o['cu'] ?? ''}', cp: '${o['cp'] ?? ''}');
     if (!mounted) return;
     setState(() {
       busy = false;

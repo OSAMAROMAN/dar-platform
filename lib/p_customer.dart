@@ -373,7 +373,7 @@ class _CustomerHomeState extends State<CustomerHome> {
       shop.loadProfile();
       shop.refreshOrders();
     });
-    timer = Timer.periodic(const Duration(seconds: 15), (_) {
+    timer = Timer.periodic(const Duration(seconds: 10), (_) {
       if (tab == 2 || shop.orders.any((o) => !['done', 'rejected', 'cancelled'].contains('${o['status']}'))) shop.refreshOrders();
     });
   }
