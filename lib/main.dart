@@ -1161,10 +1161,6 @@ ThemeData buildTheme() {
     dividerColor: C.line,
     dividerTheme: DividerThemeData(color: C.line, space: 1),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: C.accent),
-    pageTransitionsTheme: const PageTransitionsTheme(builders: {
-      TargetPlatform.android: FadeUpwardsPageTransitionsBuilder(),
-      TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-    }),
     appBarTheme: AppBarTheme(
       backgroundColor: dark ? C.darker : C.g,
       foregroundColor: Colors.white,
